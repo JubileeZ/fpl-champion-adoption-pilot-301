@@ -1,0 +1,6 @@
+season,solio_file,target_gw,arm,n_t0,t0_mae_vs_solio,n_all,horizon_mae_vs_solio
+2026-27,gw13_2026-11-28T2323.csv,13,track_b_restored_default,568,9.674,5680,9.809
+2026-27,gw13_2026-11-28T2323.csv,13,bucket_a_only,568,8.952,5680,9.579
+2026-27,gw13_2026-11-28T2323.csv,13,bucket_b_only,568,9.574,5680,9.7
+2026-27,gw13_2026-11-28T2323.csv,13,bucket_ab,568,8.872,5680,9.481
+2026-27,gw13_2026-11-28T2323.csv,13,dlite_only,568,9.668,5680,9.834

@@ -89,6 +89,53 @@ class InternalXminsConfig:
     outfield_cap_mid_fwd: float = 84.5
 
 
+@dataclass(frozen=True)
+class InternalMinutesV2Config:
+    """Configuration for opt-in Track B Internal Minutes Baseline v2 modules (Buckets A, B, and D-lite)."""
+
+    enable_bucket_a: bool = False
+    enable_bucket_b: bool = False
+    enable_downward_overflow_cap: bool = False
+
+    bucket_a_min_healthy_gws: int = 3
+    bucket_a_min_healthy_starts: int = 3
+    bucket_a_min_start_rate: float = 0.80
+    bucket_a_require_recent_starts: int = 2
+    bucket_a_rate_cap: float = 0.93
+    bucket_a_horizon_decay: float = 0.97
+    bucket_a_start_step: int = 0
+    bucket_a_min_gap: float = 2.0
+    bucket_a_seed_min_starts: int = 15
+    bucket_a_seed_min_rate: float = 0.80
+
+    bucket_b_min_healthy_gws: int = 3
+    bucket_b_min_healthy_starts: int = 2
+    bucket_b_min_start_rate: float = 0.65
+    bucket_b_seed_min_starts: int = 12
+    bucket_b_seed_min_rate: float = 0.65
+    bucket_b_allow_doubtful: bool = True
+    bucket_b_allow_prev2: bool = True
+    bucket_b_susp_curve: tuple[float, ...] = (0.85, 0.85, 0.85, 0.85, 0.85, 0.85)
+    bucket_b_inj_fresh_curve: tuple[float, ...] = (0.60, 0.68, 0.78, 0.80, 0.80, 0.80)
+    bucket_b_inj_comeback_curve: tuple[float, ...] = (0.73, 0.78, 0.80, 0.80, 0.80, 0.80)
+    bucket_b_doubt_missed_curve: tuple[float, ...] = (0.0, 0.64, 0.76, 0.78, 0.78, 0.78)
+    bucket_b_doubt_played_curve: tuple[float, ...] = (0.75, 0.78, 0.78, 0.78, 0.78, 0.78)
+
+    club_outfield_cap_per_fix: float = 900.0
+    overflow_min_active_mins: float = 10.0
+    overflow_protect_start_rate: float = 0.80
+
+
+@dataclass(frozen=True)
+class _HealthyParticipationStats:
+    """Causal (`< target_gw`) healthy-GW participation summary for one player."""
+
+    start_rate: float
+    n_healthy: int
+    healthy_starts: int
+    recent_healthy_starts_last2: int
+
+
 def _chance_multiplier(chance: float, status: str, config: InternalXminsConfig) -> float:
     """Map FPL availability chance & status to S-1 calibrated play-time multiplier."""
     if status in {"i", "s", "u", "n"}:
@@ -197,11 +244,25 @@ def _build_club_fixture_history(df_fixtures: pd.DataFrame, target_gw: int) -> di
     }
 
 
+def _normalize_status(raw: object) -> str:
+    """Normalize FPL availability status to lowercase single token (`'a'` fallback on NaN/blank)."""
+    if raw is None or pd.isna(raw):
+        return "a"
+    return str(raw).strip().lower() or "a"
+
+
+def _is_documented_flag(status: str, chance: float, allow_doubtful: bool) -> bool:
+    """Return True if prior availability snapshot reflects an explicit injury, suspension, or deep doubt."""
+    return status in ("i", "s") or (allow_doubtful and status == "d" and chance <= 50.0)
+
+
 def _build_club_gw_fixture_history(df_fixtures: pd.DataFrame, target_gw: int) -> dict[int, list[tuple[int, int]]]:
-    """Return ordered `(gameweek_id, fixture_id)` pairs strictly before `target_gw` per `club_id`."""
+    """Return ordered finished `(gameweek_id, fixture_id)` pairs strictly before `target_gw` per `club_id`."""
     if df_fixtures.empty or not _REQUIRED_FIXTURE_COLS.issubset(df_fixtures.columns):
         return {}
     past = df_fixtures[df_fixtures["gameweek_id"] < int(target_gw)].copy()
+    if "finished" in past.columns:
+        past = past[past["finished"].fillna(False).astype(bool)]
     if past.empty:
         return {}
     sort_cols = [c for c in ("gameweek_id", "kickoff_time", "id") if c in past.columns]
@@ -215,15 +276,15 @@ def _build_club_gw_fixture_history(df_fixtures: pd.DataFrame, target_gw: int) ->
     return out
 
 
-def _compute_healthy_start_rates(
+def _compute_healthy_participation_stats(
     players: pd.DataFrame,
     df_fixtures: pd.DataFrame,
     hist: pd.DataFrame,
     seed_priors: Mapping[int, tuple[float, float, int]],
     availability_history: pd.DataFrame | None,
     target_gw: int,
-) -> dict[int, float]:
-    """Compute causal (`< target_gw`) healthy-only start rate per player, excluding flagged unavailable GWs."""
+) -> dict[int, _HealthyParticipationStats]:
+    """Compute causal (`< target_gw`) healthy-only participation stats, excluding flagged unavailable GWs."""
     causal_avail = filter_causal_availability_history(availability_history, target_gw)
     flagged_gws: set[tuple[int, int]] = set()
     if not causal_avail.empty:
@@ -241,20 +302,22 @@ def _compute_healthy_start_rates(
             started_fids_by_pid.setdefault(int(row.player_id), set()).add(int(row.fixture_id))
 
     club_gw_fids = _build_club_gw_fixture_history(df_fixtures, target_gw)
-    rates: dict[int, float] = {}
+    stats: dict[int, _HealthyParticipationStats] = {}
     for _, p_row in players.iterrows():
         pid = int(p_row["id"])
         cid = int(p_row["club_id"])
         seed_rate, _, seed_starts = seed_priors.get(pid, (0.0, 0.0, 0))
         past_pairs = club_gw_fids.get(cid, [])
         if not past_pairs:
-            rates[pid] = float(np.clip(seed_rate, 0.0, 1.0)) if seed_starts >= 5 else 1.0
+            rate = float(np.clip(seed_rate, 0.0, 1.0)) if seed_starts >= 5 else 1.0
+            stats[pid] = _HealthyParticipationStats(rate, 0, 0, 0)
             continue
 
         healthy_fids = [fid for gw, fid in past_pairs if (pid, gw) not in flagged_gws]
         n_healthy = len(healthy_fids)
         started_set = started_fids_by_pid.get(pid, set())
         healthy_starts = sum(1 for fid in healthy_fids if fid in started_set)
+        recent_last2 = sum(1 for fid in healthy_fids[-2:] if fid in started_set)
 
         if n_healthy >= 3:
             rate = healthy_starts / n_healthy
@@ -264,8 +327,28 @@ def _compute_healthy_start_rates(
             rate = healthy_starts / n_healthy
         else:
             rate = 0.0
-        rates[pid] = float(np.clip(rate, 0.0, 1.0))
-    return rates
+        stats[pid] = _HealthyParticipationStats(
+            start_rate=float(np.clip(rate, 0.0, 1.0)),
+            n_healthy=n_healthy,
+            healthy_starts=healthy_starts,
+            recent_healthy_starts_last2=recent_last2,
+        )
+    return stats
+
+
+def _compute_healthy_start_rates(
+    players: pd.DataFrame,
+    df_fixtures: pd.DataFrame,
+    hist: pd.DataFrame,
+    seed_priors: Mapping[int, tuple[float, float, int]],
+    availability_history: pd.DataFrame | None,
+    target_gw: int,
+) -> dict[int, float]:
+    """Compute causal (`< target_gw`) healthy-only start rate per player, excluding flagged unavailable GWs."""
+    stats = _compute_healthy_participation_stats(
+        players, df_fixtures, hist, seed_priors, availability_history, target_gw
+    )
+    return {pid: st.start_rate for pid, st in stats.items()}
 
 
 def _resolve_return_gw(
@@ -284,10 +367,22 @@ def _resolve_return_gw(
     return None
 
 
+def _robust_start_minutes(series: pd.Series) -> float:
+    """Return outlier-robust median minutes when started, excluding `< 45m` early exits when possible."""
+    vals = pd.to_numeric(series, errors="coerce").dropna()
+    pos = vals[vals > 0.0]
+    if pos.empty:
+        return 0.0
+    robust = pos[pos >= 45.0]
+    return float(robust.median() if not robust.empty else pos.median())
+
+
 def _build_seed_priors(
     df_players: pd.DataFrame,
     seed_perfs: pd.DataFrame | None,
     seed_players: pd.DataFrame | None,
+    *,
+    exclude_early_exits: bool = False,
 ) -> dict[int, tuple[float, float, int]]:
     """Map current player_id -> (seed_start_rate, seed_start_mins, seed_starts) via Official code."""
     if seed_perfs is None or seed_players is None or seed_perfs.empty or seed_players.empty:
@@ -296,12 +391,13 @@ def _build_seed_priors(
         return {}
 
     sp_map = seed_players.dropna(subset=["code"]).drop_duplicates("code").set_index("code")["id"].to_dict()
+    mins_fn = _robust_start_minutes if exclude_early_exits else (lambda s: float(s[s > 0].mean()) if (s > 0).any() else 0.0)
     agg = (
         seed_perfs.groupby("player_id", as_index=False)
         .agg(
             n_rows=("minutes", "count"),
             starts=("starts", "sum"),
-            mins_when_start=("minutes", lambda s: float(s[s > 0].mean()) if (s > 0).any() else 0.0),
+            mins_when_start=("minutes", mins_fn),
         )
         .set_index("player_id")
     )
@@ -326,6 +422,7 @@ def _fit_baseline_and_tenure(
     seed_players: pd.DataFrame | None,
     *,
     min_prior_starts: int = 2,
+    exclude_early_exits: bool = False,
 ) -> tuple[dict[int, float], dict[int, bool], dict[int, int], dict[int, float], dict[int, tuple[float, float, int]]]:
     """Compute healthy fit baseline, starter tenure, prior starts, prior medians, and seed priors."""
     prior_starts_count: dict[int, int] = {}
@@ -334,9 +431,17 @@ def _fit_baseline_and_tenure(
         started_rows = hist[pd.to_numeric(hist["starts"], errors="coerce").fillna(0) > 0]
         if not started_rows.empty:
             prior_starts_count = started_rows.groupby("player_id")["starts"].sum().astype(int).to_dict()
-            prior_start_median = started_rows.groupby("player_id")["minutes"].median().astype(float).to_dict()
+            if exclude_early_exits:
+                prior_start_median = (
+                    started_rows.groupby("player_id")["minutes"]
+                    .apply(_robust_start_minutes)
+                    .astype(float)
+                    .to_dict()
+                )
+            else:
+                prior_start_median = started_rows.groupby("player_id")["minutes"].median().astype(float).to_dict()
 
-    seed_priors = _build_seed_priors(players, seed_perfs, seed_players)
+    seed_priors = _build_seed_priors(players, seed_perfs, seed_players, exclude_early_exits=exclude_early_exits)
     healthy_cost_fallback = compute_healthy_baseline_xmins(players, hist if not hist.empty else None)
 
     fit_mins_map: dict[int, float] = {}
@@ -566,7 +671,7 @@ def compute_internal_xmins_from_tables(
         pid = int(row["id"])
         cid = int(row["club_id"])
         pos = int(row["position_id"])
-        status = str(row.get("status", "a") or "a").lower()
+        status = _normalize_status(row.get("status"))
         raw_ch = row.get("chance_of_playing_next_round")
         chance = 100.0 if raw_ch is None or pd.isna(raw_ch) else float(raw_ch)
         ret_date = parse_fpl_return_date(str(row.get("news") or ""), ref)
@@ -732,7 +837,7 @@ def build_soft_shield_layers(
         pid = int(row["id"])
         cid = int(row["club_id"])
         pos = int(row["position_id"])
-        status = str(row.get("status", "a") or "a").lower()
+        status = _normalize_status(row.get("status"))
         raw_ch = row.get("chance_of_playing_next_round")
         chance = 100.0 if raw_ch is None or pd.isna(raw_ch) else float(raw_ch)
         if status == "a" and chance >= 100.0:
@@ -844,7 +949,7 @@ def build_sparse_gkp_baseline(
         pid = int(row["id"])
         gkps_by_club.setdefault(int(row["club_id"]), []).append(pid)
         gkp_meta[pid] = (
-            str(row.get("status", "a") or "a").lower(),
+            _normalize_status(row.get("status")),
             float(row.get("now_cost", 45) or 45) / 10.0,
             int(seed_priors.get(pid, (0.0, 0.0, 0))[2]),
         )
@@ -865,6 +970,319 @@ def build_sparse_gkp_baseline(
     return out
 
 
+def _prepare_outfield_v2_context(
+    df_players: pd.DataFrame,
+    df_fixtures: pd.DataFrame,
+    df_perfs: pd.DataFrame,
+    target_gw: int,
+    horizon: int,
+    *,
+    seed_perfs: pd.DataFrame | None,
+    seed_players: pd.DataFrame | None,
+    availability_history: pd.DataFrame | None,
+    exclude_early_exits: bool,
+) -> tuple[
+    pd.DataFrame,
+    dict[int, float],
+    dict[int, _HealthyParticipationStats],
+    dict[int, tuple[float, float, int]],
+    dict[tuple[int, int], list[tuple[int, date | None]]],
+    pd.DataFrame,
+    pd.DataFrame,
+    list[int],
+] | None:
+    """Prepare shared causal outfield tables and participation stats for opt-in v2 modules."""
+    planning_gws = list(range(int(target_gw), int(target_gw) + max(1, int(horizon))))
+    players = _clean_players(df_players)
+    outfield = players[players["position_id"].isin((2, 3, 4))].copy()
+    if outfield.empty:
+        return None
+    club_gw_fixtures, _ = _extract_club_schedule(df_fixtures, planning_gws)
+    if not club_gw_fixtures:
+        return None
+    hist = _prior_history(df_perfs, target_gw)
+    causal_avail = filter_causal_availability_history(availability_history, target_gw)
+    fit_mins_map, _, _, _, seed_priors = _fit_baseline_and_tenure(
+        outfield, hist, seed_perfs, seed_players, exclude_early_exits=exclude_early_exits
+    )
+    stats_map = _compute_healthy_participation_stats(
+        outfield, df_fixtures, hist, seed_priors, causal_avail, target_gw
+    )
+    return outfield, fit_mins_map, stats_map, seed_priors, club_gw_fixtures, hist, causal_avail, planning_gws
+
+
+def _iter_cleared_outfielders(outfield: pd.DataFrame) -> list[tuple[int, int]]:
+    """Return `(player_id, club_id)` pairs for outfielders currently `status='a', chance=100`."""
+    cleared: list[tuple[int, int]] = []
+    for _, row in outfield.iterrows():
+        status = _normalize_status(row.get("status"))
+        raw_ch = row.get("chance_of_playing_next_round")
+        chance = 100.0 if raw_ch is None or pd.isna(raw_ch) else float(raw_ch)
+        if status == "a" and chance >= 100.0:
+            cleared.append((int(row["id"]), int(row["club_id"])))
+    return cleared
+
+
+def build_fit_starter_floor(
+    df_players: pd.DataFrame,
+    df_fixtures: pd.DataFrame,
+    df_perfs: pd.DataFrame,
+    target_gw: int,
+    horizon: int,
+    *,
+    native_mins_map: Mapping[tuple[int, int], float] | None = None,
+    seed_perfs: pd.DataFrame | None = None,
+    seed_players: pd.DataFrame | None = None,
+    availability_history: pd.DataFrame | None = None,
+    config: InternalMinutesV2Config | None = None,
+) -> dict[tuple[int, int], float]:
+    """Emit selective lift-only horizon floor for healthy established outfield starters (Bucket A)."""
+    cfg = config or InternalMinutesV2Config()
+    if not cfg.enable_bucket_a:
+        return {}
+    ctx = _prepare_outfield_v2_context(
+        df_players, df_fixtures, df_perfs, target_gw, horizon,
+        seed_perfs=seed_perfs, seed_players=seed_players,
+        availability_history=availability_history, exclude_early_exits=True,
+    )
+    if ctx is None:
+        return {}
+    outfield, fit_mins_map, stats_map, seed_priors, club_gw_fixtures, _, _, planning_gws = ctx
+    club_gw_fids = _build_club_gw_fixture_history(df_fixtures, target_gw)
+
+    out: dict[tuple[int, int], float] = {}
+    for pid, cid in _iter_cleared_outfielders(outfield):
+        st = stats_map[pid]
+        seed_rate, _, seed_starts = seed_priors.get(pid, (0.0, 0.0, 0))
+        established_current = (
+            st.n_healthy >= cfg.bucket_a_min_healthy_gws
+            and st.healthy_starts >= cfg.bucket_a_min_healthy_starts
+            and st.start_rate >= cfg.bucket_a_min_start_rate
+            and st.recent_healthy_starts_last2 >= cfg.bucket_a_require_recent_starts
+        )
+        n_club_gws = len({gw for gw, _fid in club_gw_fids.get(cid, [])})
+        established_seed = (
+            n_club_gws < cfg.bucket_a_min_healthy_gws
+            and st.n_healthy < cfg.bucket_a_min_healthy_gws
+            and st.healthy_starts == st.n_healthy
+            and seed_starts >= cfg.bucket_a_seed_min_starts
+            and seed_rate >= cfg.bucket_a_seed_min_rate
+        )
+        if not (established_current or established_seed):
+            continue
+
+        eff_rate = min(
+            st.start_rate if st.n_healthy >= cfg.bucket_a_min_healthy_gws else seed_rate,
+            cfg.bucket_a_rate_cap,
+        )
+        fit_mins = fit_mins_map[pid]
+        for gw in planning_gws:
+            step = gw - int(target_gw)
+            if step < cfg.bucket_a_start_step:
+                continue
+            n_fix = len(club_gw_fixtures.get((cid, gw), []))
+            if n_fix == 0:
+                continue
+            floor_gw = fit_mins * eff_rate * (cfg.bucket_a_horizon_decay ** step) * n_fix
+            if native_mins_map is None:
+                out[(pid, gw)] = floor_gw
+            else:
+                native_m = float(native_mins_map.get((pid, gw), 0.0))
+                if native_m + cfg.bucket_a_min_gap * n_fix < floor_gw:
+                    out[(pid, gw)] = floor_gw
+    return out
+
+
+def build_documented_return_recovery(
+    df_players: pd.DataFrame,
+    df_fixtures: pd.DataFrame,
+    df_perfs: pd.DataFrame,
+    target_gw: int,
+    horizon: int,
+    *,
+    native_mins_map: Mapping[tuple[int, int], float] | None = None,
+    seed_perfs: pd.DataFrame | None = None,
+    seed_players: pd.DataFrame | None = None,
+    availability_history: pd.DataFrame | None = None,
+    config: InternalMinutesV2Config | None = None,
+) -> dict[tuple[int, int], float]:
+    """Emit recovery ramps strictly for cleared outfielders with documented prior flags (Bucket B, anti-M2)."""
+    cfg = config or InternalMinutesV2Config()
+    if not cfg.enable_bucket_b:
+        return {}
+    ctx = _prepare_outfield_v2_context(
+        df_players, df_fixtures, df_perfs, target_gw, horizon,
+        seed_perfs=seed_perfs, seed_players=seed_players,
+        availability_history=availability_history, exclude_early_exits=True,
+    )
+    if ctx is None:
+        return {}
+    outfield, fit_mins_map, stats_map, seed_priors, club_gw_fixtures, hist, causal_avail, planning_gws = ctx
+    if causal_avail.empty:
+        return {}
+
+    club_gw_fids = _build_club_gw_fixture_history(df_fixtures, target_gw)
+    if not club_gw_fids:
+        return {}
+
+    avail_idx: dict[tuple[int, int], tuple[str, float]] = {
+        (int(r.player_id), int(r.gameweek_id)): (
+            _normalize_status(r.status),
+            100.0 if pd.isna(r.chance_of_playing_next_round) else float(r.chance_of_playing_next_round),
+        )
+        for r in causal_avail.itertuples(index=False)
+    }
+    gw_mins_lookup: dict[tuple[int, int], float] = {}
+    if not hist.empty and {"player_id", "gameweek_id", "minutes"}.issubset(hist.columns):
+        agg_m = hist.groupby(["player_id", "gameweek_id"])["minutes"].sum()
+        gw_mins_lookup = {(int(pid), int(g)): float(m) for (pid, g), m in agg_m.items()}
+
+    out: dict[tuple[int, int], float] = {}
+    for pid, cid in _iter_cleared_outfielders(outfield):
+
+        st = stats_map[pid]
+        seed_rate, _, seed_starts = seed_priors.get(pid, (0.0, 0.0, 0))
+        tenured = (
+            st.n_healthy >= cfg.bucket_b_min_healthy_gws
+            and st.healthy_starts >= cfg.bucket_b_min_healthy_starts
+            and st.start_rate >= cfg.bucket_b_min_start_rate
+        ) or (
+            st.n_healthy < cfg.bucket_b_min_healthy_gws
+            and seed_starts >= cfg.bucket_b_seed_min_starts
+            and seed_rate >= cfg.bucket_b_seed_min_rate
+        )
+        if not tenured:
+            continue
+
+        past_gws = sorted({gw for gw, _fid in club_gw_fids.get(cid, [])})
+        if not past_gws:
+            continue
+        gw_prev1 = past_gws[-1]
+        st1, ch1 = avail_idx.get((pid, gw_prev1), ("a", 100.0))
+        flag1 = _is_documented_flag(st1, ch1, cfg.bucket_b_allow_doubtful)
+        mins_prev1 = gw_mins_lookup.get((pid, gw_prev1), 0.0)
+
+        if flag1:
+            flag_status = st1
+        elif cfg.bucket_b_allow_prev2 and st1 not in ("u", "n") and len(past_gws) >= 2:
+            gw_prev2 = past_gws[-2]
+            st2, ch2 = avail_idx.get((pid, gw_prev2), ("a", 100.0))
+            flag2 = _is_documented_flag(st2, ch2, cfg.bucket_b_allow_doubtful)
+            if not flag2 or mins_prev1 <= 0.0:
+                continue  # Unflagged absence or silent setback (cleared in gw-1 yet 0m played)
+            flag_status = st2
+        else:
+            continue
+
+        if flag_status == "s":
+            curve = cfg.bucket_b_susp_curve
+        elif flag_status == "i":
+            curve = cfg.bucket_b_inj_comeback_curve if mins_prev1 > 0.0 else cfg.bucket_b_inj_fresh_curve
+        else:
+            curve = cfg.bucket_b_doubt_played_curve if mins_prev1 > 0.0 else cfg.bucket_b_doubt_missed_curve
+
+        fit_mins = fit_mins_map[pid]
+        for gw in planning_gws:
+            step = gw - int(target_gw)
+            s_idx = min(max(step, 0), SOFT_CURVE_MAX_STEP)
+            mult = curve[s_idx]
+            if mult <= 0.0:
+                continue
+            n_fix = len(club_gw_fixtures.get((cid, gw), []))
+            if n_fix == 0:
+                continue
+            target_m = fit_mins * mult * n_fix
+            if native_mins_map is None or float(native_mins_map.get((pid, gw), 0.0)) < target_m:
+                out[(pid, gw)] = target_m
+    return out
+
+
+def apply_downward_overflow_cap(
+    df_players: pd.DataFrame,
+    df_fixtures: pd.DataFrame,
+    df_perfs: pd.DataFrame,
+    target_gw: int,
+    horizon: int,
+    base_map: Mapping[tuple[int, int], float],
+    *,
+    native_mins_map: Mapping[tuple[int, int], float] | None = None,
+    seed_perfs: pd.DataFrame | None = None,
+    seed_players: pd.DataFrame | None = None,
+    availability_history: pd.DataFrame | None = None,
+    hard_locked_keys: set[tuple[int, int]] | None = None,
+    config: InternalMinutesV2Config | None = None,
+) -> dict[tuple[int, int], float]:
+    """Trim impossible `> 900m`/fixture club outfield surplus downward off lower-tenure stand-ins (Bucket D-lite)."""
+    cfg = config or InternalMinutesV2Config()
+    if not cfg.enable_downward_overflow_cap:
+        return {}
+    planning_gws = list(range(int(target_gw), int(target_gw) + max(1, int(horizon))))
+    players = _clean_players(df_players)
+    outfield = players[players["position_id"].isin((2, 3, 4))].copy()
+    if outfield.empty:
+        return {}
+
+    hist = _prior_history(df_perfs, target_gw)
+    _, _, _, _, seed_priors = _fit_baseline_and_tenure(outfield, hist, seed_perfs, seed_players)
+    stats_map = _compute_healthy_participation_stats(
+        outfield, df_fixtures, hist, seed_priors, availability_history, target_gw
+    )
+    club_gw_fixtures, _ = _extract_club_schedule(df_fixtures, planning_gws)
+    if not club_gw_fixtures:
+        return {}
+
+    locked = hard_locked_keys or set()
+    club_outfield: dict[int, list[int]] = {}
+    pos_of: dict[int, int] = {}
+    for _, row in outfield.iterrows():
+        pid = int(row["id"])
+        club_outfield.setdefault(int(row["club_id"]), []).append(pid)
+        pos_of[pid] = int(row["position_id"])
+
+    trimmed: dict[tuple[int, int], float] = {}
+    for cid, pids in club_outfield.items():
+        for gw in planning_gws:
+            n_fix = len(club_gw_fixtures.get((cid, gw), []))
+            if n_fix == 0:
+                continue
+            eff = {
+                pid: float(base_map[(pid, gw)])
+                if (pid, gw) in base_map
+                else (float(native_mins_map.get((pid, gw), 0.0)) if native_mins_map is not None else 0.0)
+                for pid in pids
+            }
+            surplus = sum(eff.values()) - cfg.club_outfield_cap_per_fix * n_fix
+            if surplus <= 1e-6:
+                continue
+
+            hot_from_base = {pos_of[pid] for pid in pids if (pid, gw) in base_map and eff[pid] > 0.0}
+            hot_positions = hot_from_base or {
+                pos_of[pid]
+                for pid in pids
+                if eff[pid] > 0.0
+                and ((pid, gw) in locked or stats_map[pid].start_rate >= cfg.overflow_protect_start_rate)
+            }
+            min_active = cfg.overflow_min_active_mins * n_fix
+            stand_ins = [
+                pid
+                for pid in pids
+                if (pid, gw) not in locked
+                and stats_map[pid].start_rate < cfg.overflow_protect_start_rate
+                and eff[pid] >= min_active
+                and pos_of[pid] in hot_positions
+            ]
+            if not stand_ins:
+                continue
+
+            weights = {pid: max(1e-6, eff[pid] * (1.0 - stats_map[pid].start_rate)) for pid in stand_ins}
+            w_sum = sum(weights.values())
+            for pid in stand_ins:
+                cut = min(eff[pid], surplus * weights[pid] / w_sum)
+                if cut > 1e-6:
+                    trimmed[(pid, gw)] = max(0.0, eff[pid] - cut)
+    return trimmed
+
+
 def build_frozen_internal_minutes_baseline(
     df_players: pd.DataFrame,
     df_fixtures: pd.DataFrame,
@@ -877,8 +1295,10 @@ def build_frozen_internal_minutes_baseline(
     seed_players: pd.DataFrame | None = None,
     reference_date: date | None = None,
     availability_history: pd.DataFrame | None = None,
+    v2_config: InternalMinutesV2Config | None = None,
 ) -> dict[tuple[int, int], float]:
-    """Build frozen SP_Soft_Shield_M1 map: Soft Empirical Shield + Sparse M1 GKP (outfielders stay on L1)."""
+    """Build Internal Minutes Baseline: Soft Shield + Sparse M1 GKP (with opt-in v2 Buckets A/B/D-lite off by default)."""
+    v2_cfg = v2_config or InternalMinutesV2Config()
     hard_guard, soft_curve, post_fallback = build_soft_shield_layers(
         df_players,
         df_fixtures,
@@ -893,18 +1313,71 @@ def build_frozen_internal_minutes_baseline(
     )
     planning_gws = list(range(int(target_gw), int(target_gw) + max(1, int(horizon))))
     filtered_post = filter_depressed_post_return(df_players, df_fixtures, planning_gws, post_fallback, native_mins_map)
-    soft_all = {**filtered_post, **soft_curve, **hard_guard}
+    bucket_a = (
+        build_fit_starter_floor(
+            df_players,
+            df_fixtures,
+            df_perfs,
+            target_gw,
+            horizon,
+            native_mins_map=native_mins_map,
+            seed_perfs=seed_perfs,
+            seed_players=seed_players,
+            availability_history=availability_history,
+            config=v2_cfg,
+        )
+        if v2_cfg.enable_bucket_a
+        else {}
+    )
+    bucket_b = (
+        build_documented_return_recovery(
+            df_players,
+            df_fixtures,
+            df_perfs,
+            target_gw,
+            horizon,
+            native_mins_map=native_mins_map,
+            seed_perfs=seed_perfs,
+            seed_players=seed_players,
+            availability_history=availability_history,
+            config=v2_cfg,
+        )
+        if v2_cfg.enable_bucket_b
+        else {}
+    )
+    bucket_b_pids = {pid for pid, _ in bucket_b}
+    filtered_bucket_a = {k: v for k, v in bucket_a.items() if k[0] not in bucket_b_pids}
+    combined = {**filtered_bucket_a, **bucket_b, **filtered_post, **soft_curve, **hard_guard}
+    if v2_cfg.enable_downward_overflow_cap:
+        trimmed = apply_downward_overflow_cap(
+            df_players,
+            df_fixtures,
+            df_perfs,
+            target_gw,
+            horizon,
+            combined,
+            native_mins_map=native_mins_map,
+            seed_perfs=seed_perfs,
+            seed_players=seed_players,
+            availability_history=availability_history,
+            hard_locked_keys=(
+                set(hard_guard) | set(soft_curve) | set(filtered_post) | set(bucket_b) | set(filtered_bucket_a)
+            ),
+            config=v2_cfg,
+        )
+        combined.update(trimmed)
+
     gkp_map = build_sparse_gkp_baseline(
         df_players,
         df_fixtures,
         df_perfs,
         target_gw,
         horizon,
-        soft_overrides=soft_all,
+        soft_overrides=combined,
         seed_perfs=seed_perfs,
         seed_players=seed_players,
     )
-    return {**soft_all, **gkp_map}
+    return {**combined, **gkp_map}
 
 
 def build_internal_minutes_baseline(
@@ -916,6 +1389,7 @@ def build_internal_minutes_baseline(
     seed_processed_dir: Path | None = None,
     reference_date: date | None = None,
     config: InternalXminsConfig | None = None,
+    v2_config: InternalMinutesV2Config | None = None,
     availability_history: pd.DataFrame | None = None,
 ) -> dict[tuple[int, int], float]:
     """Convenience wrapper loading Parquet tables from processed_dir."""
@@ -955,6 +1429,7 @@ def build_internal_minutes_baseline(
             seed_players=seed_players,
             reference_date=ref,
             availability_history=avail_hist,
+            v2_config=v2_config,
         )
     return compute_internal_xmins_from_tables(
         df_players,

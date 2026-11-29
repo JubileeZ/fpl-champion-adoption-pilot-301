@@ -185,6 +185,9 @@ def main() -> None:
     )
 
     # 3. Synthesize override CSV
+    from features.builder import _archive_processed_dir
+
+    seed_dir = _archive_processed_dir(proc, None)
     out_path = Path(args.output)
     saved_path = synthesize_xmins_override(
         processed_dir=proc,
@@ -195,6 +198,7 @@ def main() -> None:
         output_path=out_path,
         include_broad_pool_shield=True,
         native_mins_map=native_mins_map,
+        seed_processed_dir=seed_dir,
     )
 
     if args.json:
