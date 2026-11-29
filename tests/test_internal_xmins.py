@@ -14,7 +14,12 @@ from features.internal_xmins import (
     SOFT_GKP_DOUBTFUL_CURVES,
     SOFT_SUSPENDED_N_CURVE,
     SOFT_UNKNOWN_CURVE,
+    InternalMinutesV2Config,
     InternalXminsConfig,
+    _fit_baseline_and_tenure,
+    apply_downward_overflow_cap,
+    build_documented_return_recovery,
+    build_fit_starter_floor,
     build_frozen_internal_minutes_baseline,
     build_internal_minutes_baseline,
     build_soft_shield_layers,
@@ -467,4 +472,318 @@ def test_bucket_c4_suspension_start_rate_gate_and_causal_availability_history(tm
         proc_dir, target_gw=7, horizon=2, native_mins_map=native, reference_date=date(2025, 10, 10)
     )
     assert res_fallback[(15, 7)] == pytest.approx((2.0 / 6.0) * 85.0, abs=0.1)
+
+
+def test_outlier_robust_fit_mins_excludes_early_exits_with_safe_fallback() -> None:
+    players = pd.DataFrame([
+        {"id": 1, "web_name": "EarlyExitStarter", "club_id": 1, "position_id": 3, "now_cost": 70, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Injury - Expected back 5 Oct", "code": 301},
+        {"id": 2, "web_name": "OnlyShortStart", "club_id": 1, "position_id": 3, "now_cost": 55, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Injury - Expected back 5 Oct", "code": 302},
+    ])
+    perfs = pd.DataFrame([
+        {"player_id": 1, "fixture_id": 1, "gameweek_id": 1, "minutes": 90, "starts": 1},
+        {"player_id": 1, "fixture_id": 2, "gameweek_id": 2, "minutes": 88, "starts": 1},
+        {"player_id": 1, "fixture_id": 3, "gameweek_id": 3, "minutes": 22, "starts": 1},
+        {"player_id": 2, "fixture_id": 1, "gameweek_id": 1, "minutes": 30, "starts": 1},
+    ])
+    # Track A default preserves raw started median (88.0) for Shield parity
+    fit_default, _, _, _, _ = _fit_baseline_and_tenure(players, perfs, None, None, exclude_early_exits=False)
+    assert fit_default[1] == pytest.approx(88.0)
+    # Opt-in robust fit_mins excludes 22m early exit -> median(90, 88) = 89.0
+    fit_robust, _, _, _, _ = _fit_baseline_and_tenure(players, perfs, None, None, exclude_early_exits=True)
+    assert fit_robust[1] == pytest.approx(89.0)
+    # Player 2 only has 30m start -> safe fallback clipped to >= 60.0 (no NaN)
+    assert fit_robust[2] == pytest.approx(60.0)
+
+
+def test_bucket_a_fit_starter_floor_selective_dgw_bgw_and_causal() -> None:
+    players, fixtures, perfs = _sample_tables()
+    extra = pd.DataFrame([
+        {"id": 20, "web_name": "NailedOut", "club_id": 1, "position_id": 3, "now_cost": 85, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 120},
+        {"id": 21, "web_name": "RotOut", "club_id": 1, "position_id": 3, "now_cost": 60, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 121},
+        {"id": 22, "web_name": "EarlySeedStar", "club_id": 1, "position_id": 4, "now_cost": 95, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 122},
+    ])
+    p_all = pd.concat([players, extra], ignore_index=True)
+    extra_perfs = pd.DataFrame([
+        *[
+            {"player_id": 20, "fixture_id": gw, "gameweek_id": gw, "minutes": 88, "starts": 1}
+            for gw in range(1, 7)
+        ],
+        *[
+            {"player_id": 21, "fixture_id": gw, "gameweek_id": gw, "minutes": 75 if gw <= 3 else 0, "starts": 1 if gw <= 3 else 0}
+            for gw in range(1, 7)
+        ],
+    ])
+    perfs_all = pd.concat([perfs, extra_perfs], ignore_index=True)
+    fix_dgw_bgw = fixtures[fixtures["gameweek_id"] != 8].copy()
+    fix_dgw_bgw = pd.concat([
+        fix_dgw_bgw,
+        pd.DataFrame([{"id": 99, "gameweek_id": 9, "home_club_id": 1, "away_club_id": 3, "kickoff_time": "2025-10-28T19:45:00Z"}]),
+    ], ignore_index=True)
+
+    native = {(pid, gw): 40.0 for pid in p_all["id"] for gw in (7, 9, 10)}
+    native[(20, 7)] = 85.0
+    native[(20, 9)] = 110.0
+
+    # Production default keeps Bucket A disabled (Track A parity)
+    assert build_fit_starter_floor(p_all, fix_dgw_bgw, perfs_all, target_gw=7, horizon=4, native_mins_map=native) == {}
+    frozen_default = build_frozen_internal_minutes_baseline(
+        p_all, fix_dgw_bgw, perfs_all, target_gw=7, horizon=4, native_mins_map=native, reference_date=date(2025, 10, 10)
+    )
+    for gw in (7, 9, 10):
+        assert (20, gw) not in frozen_default
+
+    cfg_a = InternalMinutesV2Config(enable_bucket_a=True)
+    floor_map = build_fit_starter_floor(
+        p_all, fix_dgw_bgw, perfs_all, target_gw=7, horizon=4, native_mins_map=native, config=cfg_a
+    )
+    assert (20, 7) not in floor_map
+    assert (20, 8) not in floor_map  # BGW omitted
+    assert (20, 10) in floor_map and floor_map[(20, 10)] > 65.0
+    assert (20, 9) in floor_map and floor_map[(20, 9)] > 140.0
+    for gw in (7, 9, 10):
+        assert (21, gw) not in floor_map
+        assert (4, gw) not in floor_map
+        assert (5, gw) not in floor_map
+        assert (7, gw) not in floor_map
+        assert (1, gw) not in floor_map
+
+    future_perfs = pd.concat([
+        perfs_all,
+        pd.DataFrame([{"player_id": 20, "fixture_id": 7, "gameweek_id": 7, "minutes": 0, "starts": 0}]),
+    ], ignore_index=True)
+    future_avail = pd.DataFrame([
+        {"player_id": 20, "gameweek_id": 7, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Leak"},
+    ])
+    floor_future = build_fit_starter_floor(
+        p_all,
+        fix_dgw_bgw,
+        future_perfs,
+        target_gw=7,
+        horizon=4,
+        native_mins_map=native,
+        availability_history=future_avail,
+        config=cfg_a,
+    )
+    assert floor_map == floor_future
+
+
+def test_bucket_b_documented_return_recovery_anti_m2_and_ramps() -> None:
+    players, fixtures, perfs = _sample_tables()
+    extra = pd.DataFrame([
+        {"id": 30, "web_name": "ClearUnflagged", "club_id": 1, "position_id": 3, "now_cost": 75, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 130},
+        {"id": 31, "web_name": "SuspReturn", "club_id": 1, "position_id": 2, "now_cost": 55, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 131},
+        {"id": 32, "web_name": "InjFreshReturn", "club_id": 1, "position_id": 3, "now_cost": 80, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 132},
+        {"id": 33, "web_name": "InjComeback", "club_id": 1, "position_id": 2, "now_cost": 60, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 133},
+        {"id": 34, "web_name": "SilentSetback", "club_id": 1, "position_id": 3, "now_cost": 65, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 134},
+        {"id": 35, "web_name": "DoubtMissed", "club_id": 1, "position_id": 4, "now_cost": 70, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 135},
+        {"id": 36, "web_name": "LongTermSeed", "club_id": 1, "position_id": 2, "now_cost": 60, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 136},
+        {"id": 37, "web_name": "UnavailPrevU", "club_id": 1, "position_id": 3, "now_cost": 60, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 137},
+    ])
+    p_all = pd.concat([players, extra], ignore_index=True)
+    new_perfs = []
+    for gw in range(1, 7):
+        new_perfs.append({"player_id": 30, "fixture_id": gw, "gameweek_id": gw, "minutes": 85 if gw < 6 else 0, "starts": 1 if gw < 6 else 0})
+        new_perfs.append({"player_id": 31, "fixture_id": gw, "gameweek_id": gw, "minutes": 88 if gw < 6 else 0, "starts": 1 if gw < 6 else 0})
+        new_perfs.append({"player_id": 32, "fixture_id": gw, "gameweek_id": gw, "minutes": 84 if gw < 6 else 0, "starts": 1 if gw < 6 else 0})
+        new_perfs.append({"player_id": 33, "fixture_id": gw, "gameweek_id": gw, "minutes": 86 if gw <= 4 else (0 if gw == 5 else 25), "starts": 1 if gw <= 4 else 0})
+        new_perfs.append({"player_id": 34, "fixture_id": gw, "gameweek_id": gw, "minutes": 86 if gw <= 4 else 0, "starts": 1 if gw <= 4 else 0})
+        new_perfs.append({"player_id": 35, "fixture_id": gw, "gameweek_id": gw, "minutes": 80 if gw < 6 else 0, "starts": 1 if gw < 6 else 0})
+        new_perfs.append({"player_id": 36, "fixture_id": gw, "gameweek_id": gw, "minutes": 0, "starts": 0})
+        new_perfs.append({"player_id": 37, "fixture_id": gw, "gameweek_id": gw, "minutes": 80 if gw < 6 else 0, "starts": 1 if gw < 6 else 0})
+    perfs_all = pd.concat([perfs, pd.DataFrame(new_perfs)], ignore_index=True)
+
+    seed_players = pd.DataFrame([{"id": 936, "code": 136, "position_id": 2}])
+    seed_perfs = pd.DataFrame([
+        {"player_id": 936, "fixture_id": 1000 + g, "gameweek_id": g, "minutes": 88, "starts": 1}
+        for g in range(1, 21)
+    ])
+
+    native = {(pid, gw): 20.0 for pid in p_all["id"] for gw in range(7, 11)}
+    cfg_b = InternalMinutesV2Config(enable_bucket_b=True)
+    # Empty availability_history -> strictly zero triggers (anti-M2)
+    assert build_documented_return_recovery(p_all, fixtures, perfs_all, 7, 4, native_mins_map=native, availability_history=None, config=cfg_b) == {}
+
+    avail_rows = []
+    for gw in range(1, 7):
+        avail_rows.append({"player_id": 30, "gameweek_id": gw, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""})
+        avail_rows.append({"player_id": 31, "gameweek_id": gw, "status": "s" if gw == 6 else "a", "chance_of_playing_next_round": 0.0 if gw == 6 else 100.0, "news": ""})
+        avail_rows.append({"player_id": 32, "gameweek_id": gw, "status": "i" if gw == 6 else "a", "chance_of_playing_next_round": 0.0 if gw == 6 else 100.0, "news": ""})
+        avail_rows.append({"player_id": 33, "gameweek_id": gw, "status": "i" if gw == 5 else "a", "chance_of_playing_next_round": 0.0 if gw == 5 else 100.0, "news": ""})
+        avail_rows.append({"player_id": 34, "gameweek_id": gw, "status": "i" if gw == 5 else "a", "chance_of_playing_next_round": 0.0 if gw == 5 else 100.0, "news": ""})
+        avail_rows.append({"player_id": 35, "gameweek_id": gw, "status": "d" if gw == 6 else "a", "chance_of_playing_next_round": 50.0 if gw == 6 else 100.0, "news": ""})
+        avail_rows.append({"player_id": 36, "gameweek_id": gw, "status": "i" if gw <= 6 else "a", "chance_of_playing_next_round": 0.0 if gw <= 6 else 100.0, "news": ""})
+        avail_rows.append({"player_id": 37, "gameweek_id": gw, "status": "u" if gw == 6 else "a", "chance_of_playing_next_round": 0.0 if gw == 6 else 100.0, "news": ""})
+    avail_rows.append({"player_id": 30, "gameweek_id": 7, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Leak"})
+    avail_df = pd.DataFrame(avail_rows)
+    # Mixed-case/whitespace status in raw availability_history must still normalize cleanly
+    avail_df.loc[(avail_df["player_id"] == 31) & (avail_df["gameweek_id"] == 6), "status"] = " S "
+
+    rec = build_documented_return_recovery(
+        p_all, fixtures, perfs_all, 7, 4,
+        native_mins_map=native, seed_perfs=seed_perfs, seed_players=seed_players, availability_history=avail_df, config=cfg_b,
+    )
+    assert all((30, gw) not in rec for gw in range(7, 11))
+    assert all((34, gw) not in rec for gw in range(7, 11))
+    assert all((37, gw) not in rec for gw in range(7, 11))  # status='u' with chance=0.0 never treated as 'd'
+    assert rec[(31, 7)] == pytest.approx(0.85 * 88.0)
+    assert rec[(32, 7)] == pytest.approx(0.60 * 84.0)
+    assert rec[(32, 8)] == pytest.approx(0.68 * 84.0)
+    assert rec[(32, 9)] > rec[(32, 8)]
+    assert rec[(33, 7)] == pytest.approx(0.73 * 86.0)
+    assert (35, 7) not in rec
+    assert rec[(35, 8)] == pytest.approx(0.64 * 80.0)
+    assert rec[(36, 7)] == pytest.approx(0.60 * 88.0)
+
+
+def test_bucket_d_lite_downward_overflow_cap_only_trims_surplus() -> None:
+    fixtures = pd.DataFrame([
+        {"id": 7, "gameweek_id": 7, "home_club_id": 1, "away_club_id": 2, "kickoff_time": "2025-10-12T14:00:00Z"},
+    ])
+    # Club 1: 10 established starters (85m each = 850m) + 2 MID stand-ins (55m each = 110m) -> total 960m (> 900m)
+    rows = [
+        {"id": i, "web_name": f"TenDef{i}", "club_id": 1, "position_id": 2, "now_cost": 55, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""}
+        for i in range(1, 5)
+    ] + [
+        {"id": i, "web_name": f"TenMid{i}", "club_id": 1, "position_id": 3, "now_cost": 70, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""}
+        for i in range(5, 11)
+    ] + [
+        {"id": 11, "web_name": "StandIn1", "club_id": 1, "position_id": 3, "now_cost": 45, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""},
+        {"id": 12, "web_name": "StandIn2", "club_id": 1, "position_id": 3, "now_cost": 45, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""},
+    ]
+    players = pd.DataFrame(rows)
+    past_fix = pd.DataFrame([
+        {"id": g, "gameweek_id": g, "home_club_id": 1, "away_club_id": 2, "kickoff_time": f"2025-09-{g:02d}T14:00:00Z"}
+        for g in range(1, 7)
+    ])
+    all_fix = pd.concat([past_fix, fixtures], ignore_index=True)
+    perf_rows = []
+    for g in range(1, 7):
+        for pid in range(1, 11):
+            perf_rows.append({"player_id": pid, "fixture_id": g, "gameweek_id": g, "minutes": 85, "starts": 1})
+        for pid in (11, 12):
+            perf_rows.append({"player_id": pid, "fixture_id": g, "gameweek_id": g, "minutes": 55 if g >= 5 else 0, "starts": 1 if g >= 5 else 0})
+    perfs = pd.DataFrame(perf_rows)
+
+    native = {(pid, 7): 85.0 for pid in range(1, 11)}
+    native[(11, 7)] = 55.0
+    native[(12, 7)] = 55.0
+
+    # Default config keeps Bucket D-lite disabled
+    assert apply_downward_overflow_cap(players, all_fix, perfs, 7, 1, {}, native_mins_map=native) == {}
+
+    cfg_d = InternalMinutesV2Config(enable_downward_overflow_cap=True)
+    # Under 900m cap -> strictly untouched
+    under_native = dict(native)
+    under_native[(11, 7)] = 10.0
+    under_native[(12, 7)] = 10.0
+    assert apply_downward_overflow_cap(players, all_fix, perfs, 7, 1, {}, native_mins_map=under_native, config=cfg_d) == {}
+
+    # Over 900m (960m -> 60m surplus): trims ONLY the 60m surplus from same-position stand-ins 11 & 12
+    trimmed = apply_downward_overflow_cap(players, all_fix, perfs, 7, 1, {}, native_mins_map=native, config=cfg_d)
+    assert set(trimmed.keys()) == {(11, 7), (12, 7)}
+    assert trimmed[(11, 7)] + trimmed[(12, 7)] == pytest.approx(50.0)
+    assert all(trimmed[k] < native[k] for k in trimmed)
+
+    # Hard-locked keys (e.g. Shield soft_curve / post_return_fallback) are never trimmed
+    trimmed_locked = apply_downward_overflow_cap(
+        players, all_fix, perfs, 7, 1, {}, native_mins_map=native, hard_locked_keys={(11, 7)}, config=cfg_d
+    )
+    assert set(trimmed_locked.keys()) == {(12, 7)}
+    assert trimmed_locked[(12, 7)] == pytest.approx(0.0)
+
+
+def test_unfinished_gw_ignored_and_nan_whitespace_status_normalized() -> None:
+    players = pd.DataFrame([
+        {"id": 1, "web_name": "NailedNan", "club_id": 1, "position_id": 3, "now_cost": 80, "status": float("nan"), "chance_of_playing_next_round": 100.0, "news": "", "code": 401},
+        {"id": 2, "web_name": "ClearedSpace", "club_id": 1, "position_id": 2, "now_cost": 60, "status": " A ", "chance_of_playing_next_round": 100.0, "news": "", "code": 402},
+    ])
+    # GW1..4 finished, GW5 unfinished (target_gw=6, e.g. pre-GW5-play snapshot at GW6)
+    fixtures = pd.DataFrame([
+        {"id": g, "gameweek_id": g, "home_club_id": 1, "away_club_id": 2, "kickoff_time": f"2025-10-{g:02d}T14:00:00Z", "finished": g <= 4}
+        for g in range(1, 8)
+    ])
+    perfs = pd.DataFrame([
+        *[
+            {"player_id": 1, "fixture_id": g, "gameweek_id": g, "minutes": 88, "starts": 1}
+            for g in range(1, 5)
+        ],
+        *[
+            {"player_id": 2, "fixture_id": g, "gameweek_id": g, "minutes": 85 if g < 4 else 0, "starts": 1 if g < 4 else 0}
+            for g in range(1, 5)
+        ],
+    ])
+    avail = pd.DataFrame([
+        {"player_id": 2, "gameweek_id": 4, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Knock"},
+    ])
+    native = {(pid, 6): 30.0 for pid in (1, 2)}
+
+    floor_a = build_fit_starter_floor(
+        players, fixtures, perfs, target_gw=6, horizon=1, native_mins_map=native,
+        config=InternalMinutesV2Config(enable_bucket_a=True),
+    )
+    assert (1, 6) in floor_a and floor_a[(1, 6)] > 70.0
+
+    rec_b = build_documented_return_recovery(
+        players, fixtures, perfs, target_gw=6, horizon=1, native_mins_map=native, availability_history=avail,
+        config=InternalMinutesV2Config(enable_bucket_b=True),
+    )
+    assert (2, 6) in rec_b and rec_b[(2, 6)] == pytest.approx(0.60 * 85.0)
+
+
+def test_established_seed_skips_midseason_injured_and_bucket_b_excludes_bucket_a_t0() -> None:
+    players = pd.DataFrame([
+        {"id": 1, "web_name": "LongInjCleared", "club_id": 1, "position_id": 3, "now_cost": 80, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 501},
+        {"id": 2, "web_name": "DoubtMissedRet", "club_id": 1, "position_id": 3, "now_cost": 80, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 502},
+    ])
+    fixtures = pd.DataFrame([
+        {"id": g, "gameweek_id": g, "home_club_id": 1, "away_club_id": 2, "kickoff_time": f"2025-10-{g:02d}T14:00:00Z", "finished": g <= 5}
+        for g in range(1, 8)
+    ])
+    # Player 1 had seed starts but 0 healthy GWs out of 5 club fixtures (mid-season returner, not GW1-4 seed bridge).
+    # Player 2 was healthy & starting GW1..4, missed GW5 with d@50% (0m), now cleared at GW6.
+    perfs = pd.DataFrame([
+        *[
+            {"player_id": 1, "fixture_id": g, "gameweek_id": g, "minutes": 0, "starts": 0}
+            for g in range(1, 6)
+        ],
+        *[
+            {"player_id": 2, "fixture_id": g, "gameweek_id": g, "minutes": 85 if g <= 4 else 0, "starts": 1 if g <= 4 else 0}
+            for g in range(1, 6)
+        ],
+    ])
+    seed_players = pd.DataFrame([
+        {"id": 1, "code": 501, "position_id": 3},
+        {"id": 2, "code": 502, "position_id": 3},
+    ])
+    seed_perfs = pd.DataFrame([
+        {"player_id": 1, "fixture_id": 100 + g, "gameweek_id": g, "minutes": 85, "starts": 1}
+        for g in range(1, 21)
+    ])
+    avail = pd.DataFrame([
+        *[{"player_id": 1, "gameweek_id": g, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Knee"} for g in range(1, 6)],
+        {"player_id": 2, "gameweek_id": 5, "status": "d", "chance_of_playing_next_round": 50.0, "news": "Knock"},
+    ])
+    native = {(pid, g): 40.0 for pid in (1, 2) for g in (6, 7)}
+
+    floor_a = build_fit_starter_floor(
+        players, fixtures, perfs, target_gw=6, horizon=2,
+        native_mins_map=native, seed_perfs=seed_perfs, seed_players=seed_players, availability_history=avail,
+        config=InternalMinutesV2Config(enable_bucket_a=True),
+    )
+    # Player 1 has n_healthy=0 in a 5-GW club window -> established_seed must NOT trigger mid-season.
+    assert (1, 6) not in floor_a and (1, 7) not in floor_a
+
+    # With doubt_missed_curve[0]=0.0, Bucket B omits t=0 (GW6) while Bucket A must not override GW6 for pid 2.
+    combined = build_frozen_internal_minutes_baseline(
+        players, fixtures, perfs, target_gw=6, horizon=2,
+        native_mins_map=native, seed_perfs=seed_perfs, seed_players=seed_players, availability_history=avail,
+        v2_config=InternalMinutesV2Config(
+            enable_bucket_a=True,
+            enable_bucket_b=True,
+            bucket_b_doubt_missed_curve=(0.0, 0.90, 0.95, 1.0, 1.0, 1.0),
+        ),
+    )
+    assert (2, 6) not in combined
+    assert combined[(2, 7)] == pytest.approx(0.90 * 85.0)
+
 

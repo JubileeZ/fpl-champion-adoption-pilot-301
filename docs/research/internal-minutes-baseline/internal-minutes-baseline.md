@@ -1,10 +1,10 @@
 # Internal Minutes Baseline & Soft Empirical Shield
 
-**Updated**: 2026-11-27T22:55:00+07:00
-**Data stamp**: 2025-26 GW1–38 (`S-1`), 2024-25 GW1–38 (`S-2`), 2026-27 GW6–11 frozen snapshot benchmark (`S`)
-**Season**: `2025-26` (development), `2024-25` (untuned cross-check), `2026-27` (one-shot frozen read-only benchmark)
+**Updated**: 2026-11-29T20:45:00+07:00
+**Data stamp**: 2025-26 GW1–38 (`S-1`), 2024-25 GW1–38 (`S-2`), 2026-27 GW6–11 frozen snapshot benchmark (`S`) & GW13 read-only Solio diagnostic
+**Season**: `2025-26` (development), `2024-25` (untuned cross-check), `2026-27` (one-shot frozen read-only diagnostic)
 **Purpose**: Design and certify Solio-free Layer 2/3 pre-deadline xMins baseline + state-preserving participation override conversion without degrading 6-GW rolling Strategic MILP net points or overfitting live `2026-27` data (`ADR 0069`).
-**Companions**: [S-1 Ablation](s1_ablation_summary.csv) · [S-1 Chance Calibration](s1_chance_calibration.csv) · [S-2 Cross-Check](s2_crosscheck_summary.csv) · [Initial Replay](rolling_replay_summary.csv) · [S-1 Replay Ablation](s1_replay_ablation.csv) · [S-2 Replay Verification](s2_replay_verification.csv) · [Frozen 2026-27 Benchmark](frozen_2026_27_benchmark.csv) · [Frozen 2026-27 By Position](frozen_2026_27_position_benchmark.csv) · [Runner](runner.py) · [Ablation Replay Runner](ablation_replay_runner.py) · [Frozen Benchmark Runner](frozen_2026_27_benchmark.py)
+**Companions**: [Track A v2 Verification](track_a_v2_verification.csv) `cumulative_net` · [Track B v2 Verification](track_b_v2_verification.csv) `cumulative_net` · [2026-27 Solio Diagnostic](2026_27_solio_diagnostic.csv) `t0_mae_vs_solio` · [Track A Runner](track_a_v2_runner.py) · [Track B Runner](track_b_v2_runner.py) · [S-1 Ablation](s1_ablation_summary.csv) · [S-1 Chance Calibration](s1_chance_calibration.csv) · [S-2 Cross-Check](s2_crosscheck_summary.csv) · [Initial Replay](rolling_replay_summary.csv) · [S-1 Replay Ablation](s1_replay_ablation.csv) · [S-2 Replay Verification](s2_replay_verification.csv) · [Frozen 2026-27 Benchmark](frozen_2026_27_benchmark.csv) · [Frozen 2026-27 By Position](frozen_2026_27_position_benchmark.csv) · [Runner](runner.py) · [Ablation Replay Runner](ablation_replay_runner.py) · [Frozen Benchmark Runner](frozen_2026_27_benchmark.py)
 
 ---
 
@@ -15,7 +15,7 @@
 
 ## Agent Prompt
 
-Re-run S-1 chance/recovery calibration & 76-GW offline module ablation via `uv run python docs/research/internal-minutes-baseline/runner.py`, certified 6-GW rolling Strategic MILP ablations via `uv run python docs/research/internal-minutes-baseline/ablation_replay_runner.py`, and frozen read-only `2026-27` check via `uv run python docs/research/internal-minutes-baseline/frozen_2026_27_benchmark.py`. Verify companion columns (`s1_replay_ablation.csv` `cumulative_net`, `s2_replay_verification.csv` `cumulative_net`, `frozen_2026_27_benchmark.csv` `mins_mae` / `xp_mae`). Delete scratch dirs `.tmp/agent/` when done.
+Re-run S-1 chance/recovery calibration & 76-GW offline module ablation via `uv run python docs/research/internal-minutes-baseline/runner.py`, certified 6-GW rolling Strategic MILP ablations via `uv run python docs/research/internal-minutes-baseline/ablation_replay_runner.py`, Track A v2 verification via `uv run python docs/research/internal-minutes-baseline/track_a_v2_runner.py --seasons 2025-26,2024-25 --arm track_a_final --use-avail-history --out-csv docs/research/internal-minutes-baseline/track_a_v2_verification.csv`, Track B v2 verification via `uv run python docs/research/internal-minutes-baseline/track_b_v2_runner.py --seasons 2025-26 --arms track_b_restored_default,bucket_a_only,bucket_a_cons_t1,bucket_b_only,bucket_b_cons,bucket_ab,bucket_ab_dlite,dlite_only --use-avail-history --out-csv docs/research/internal-minutes-baseline/track_b_v2_verification.csv` and `uv run python docs/research/internal-minutes-baseline/track_b_v2_runner.py --seasons 2024-25 --arm track_b_restored_default --use-avail-history --out-csv docs/research/internal-minutes-baseline/track_b_v2_verification.csv`, read-only Solio GW13 diagnostic via `uv run python docs/research/internal-minutes-baseline/track_b_v2_runner.py --solio-diagnostic data/external/solio/2026-27/gw13_2026-11-28T2323.csv`, and frozen read-only `2026-27` check via `uv run python docs/research/internal-minutes-baseline/frozen_2026_27_benchmark.py`. Verify companion columns (`s1_replay_ablation.csv` `cumulative_net`, `s2_replay_verification.csv` `cumulative_net`, `track_a_v2_verification.csv` `cumulative_net`, `track_b_v2_verification.csv` `cumulative_net`, `2026_27_solio_diagnostic.csv` `t0_mae_vs_solio` / `horizon_mae_vs_solio`, `frozen_2026_27_benchmark.csv` `mins_mae` / `xp_mae`). Delete scratch dirs `.tmp/agent/` when done.
 
 ## Method
 
@@ -37,6 +37,12 @@ Re-run S-1 chance/recovery calibration & 76-GW offline module ablation via `uv r
 | **3-GW Horizon Minutes MAE** | `t02_mins_mae` = $\text{mean}(\|\hat{m}_{t=0..2} - m\|)$ | Lower $\downarrow$ | Minimize without MILP loss | Horizon accuracy across planning steps |
 | **False-Start Rate** | `false_start_pct` = $P(m=0 \mid \hat{m} \ge 45)$ | Lower $\downarrow$ | $\le 7\%$ | Share of projected starters playing zero minutes |
 | **Constrained Legal XI Regret** | `xi_mean_regret` = oracle £100m XI − model XI | Lower $\downarrow$ | Minimize | Single-GW £100.0m 15-squad + autosub gap |
+| **t=0 / t=0..5 Active xMins MAE** | `t0_active_mae`, `t05_active_mae` = $\text{mean}(\|\hat{m} - m\|)$ over `appeared` (`minutes > 0`) | Lower $\downarrow$ | Minimize without MILP loss | Active-pool minutes MAE at `t=0` and `t=0..5` |
+| **t=0 / t=0..5 False-Start Rate** | `t0_false_start_pct`, `t05_false_start_pct` = $100 \cdot P(m=0 \mid \hat{m} \ge 45)$ | Lower $\downarrow$ | $\le 16.0\%$ (`t=0`), $\le 27.1\%$ (`t=0..5`) | Percent of projected `>= 45m` starters scoring `0m` |
+| **t=0 GKP xMins MAE** | `t0_gkp_mae` = $\text{mean}(\|\hat{m}_{t=0} - m\|)$ on `position_id==1` (`appeared`) | Lower $\downarrow$ | Minimize | Immediate deadline goalkeeper minutes accuracy |
+| **t=0 xP MAE** | `t0_xp_mae` = $\text{mean}(\|\hat{y}_{t=0} - y\|)$ on active-club pool | Lower $\downarrow$ | Non-inferior vs `Track A` | Immediate deadline expected-points accuracy |
+| **Solio Diagnostic MAE (Read-Only)** | `t0_mae_vs_solio`, `horizon_mae_vs_solio` = $\text{mean}(\|\hat{m} - m_{\text{Solio}}\|)$ | Lower $\downarrow$ | Diagnostic only (no tuning) | Divergence vs external Solio benchmark on `2026-27` |
+| **Segment Rolling Net Score** | `gw1_4_net`, `gw5_19_net`, `gw20_38_net` = net FPL pts summed over `GW1–4`, `GW5–19`, `GW20–38` | Higher $\uparrow$ | Non-inferior per-phase | Isolates GW1–4 seed bridge, mid-season, and late-season MILP gains |
 
 ## Findings
 
@@ -49,11 +55,24 @@ Re-run S-1 chance/recovery calibration & 76-GW offline module ablation via `uv r
 3. **One-shot frozen `2026-27 GW6–11` benchmark vs Solio (`frozen_2026_27_benchmark.csv`, `common_solio` pool):**
    - `SP_Soft_Shield_M1` improved over `L1_L3b_shield` (`t=0` MAE `15.1755` vs `15.8143`, `t=0..2` MAE `17.7307` vs `18.3250`, best `false_start_pct` `5.769%`, best `t=0` xP MAE `1.2526`, GKP MAE `2.6073` vs `7.8988`, Legal XI `235.0` vs `233.0`).
    - `SP_Solio_Soft_Shield` (`scale_states_to_target` + Solio CSV) cut `t=0..2` MAE (`15.6272` vs `15.8539`) and raised Legal XI (`249.0` vs `240.0`) over legacy `L1_L2_L3b_cascade`.
+4. **Internal Minutes Baseline v2 Track A (`#257`, `track_a_v2_verification.csv`) & Track B (`#258`, `track_b_v2_verification.csv`) under `ADR 0073` Q1 Two-Stage Dual-Win Gate (`600s`, `gap=0.0`, `38/38 OPTIMAL`):**
+   - **Track A (`c3_c4` / `track_a_final`):** Shipped `Causal Availability History` cache (`data/processed/availability_history.parquet`) + `S-1`-validated `C3` GKP (`89m` base + `SOFT_GKP_DOUBTFUL_CURVES`) + `C4` (`status='s'` `start_rate >= 0.65` gate), while falsifying outfield `C1` (`-35` MILP pts) and `C2 > 45m` (`-66`/`-34` pts). Beat Stage 1 across all metrics (`S-1`: `t0_active_mae 17.1232->17.1020`, `t0_false_start_pct 16.054%->15.990%`, `t0_gkp_mae 9.0062->8.7340`, `t0_xp_mae 0.9058->0.9053`; untuned `S-2`: `t0_active_mae 18.1794->18.1598`, `t0_false_start_pct 16.383%->16.317%`, `t0_gkp_mae 11.6967->11.4567`, `t0_xp_mae 0.9133->0.9130`) with exact certified MILP parity (`S-1=2,207`, `S-2=2,308`).
+   - **Track B (`#258`, Buckets A, B, D-lite):** All Layer 2 healthy-outfield interventions improved Stage 1 `xMins` (`t0_active_mae` down to `16.4970m`) yet **failed or tied Q1 `S-1` certified MILP** vs `track_b_restored_default` (`2,207` `S-1` / `2,308` `S-2`, exact Track A parity):
+     - `bucket_a_only` (`t >= 0`, `rate_cap=0.93`): `2,199` (`-8`, `t0_active_mae 16.5344`, `t0_false_start_pct 16.078%`, `t0_xp_mae 0.9109`)
+     - `bucket_a_cons_t1` (`t >= 1`, `start_rate >= 0.85`, `rate_cap=0.70`, `decay=0.96`): `2,207` (`0` tie; `t05_active_mae 20.5388->20.5109`, `t05_false_start_pct 27.050%->27.021%`)
+     - `bucket_b_only` (`2,157`, `-50`, `t0_active_mae 16.9489`, `t0_false_start_pct 16.269%`, `t0_xp_mae 0.9042`)
+     - `bucket_b_cons` (`i`/`s` only, `gw-1` only, `0.55–0.75` curves): `2,118` (`-89`, `t0_active_mae 17.0314`, `t0_false_start_pct 16.095%`, `t0_xp_mae 0.9042`)
+     - `bucket_ab` (`2,165`, `-42`, `t0_active_mae 16.4984`, `t0_false_start_pct 16.345%`, `t0_xp_mae 0.9109`)
+     - `bucket_ab_dlite` (`2,175`, `-32`, `+10` vs `bucket_ab`, `t0_active_mae 16.4970`, `t0_false_start_pct 16.087%`, `t05_false_start_pct 26.847%`, `t0_xp_mae 0.9091`)
+     - `dlite_only` (`2,201`, `-6`, `t0_active_mae 17.0998`, `t0_false_start_pct 15.903%`, `t05_false_start_pct 26.841%`, `t0_xp_mae 0.9045`).
+     - Restored `track_b_restored_default` (`InternalMinutesV2Config` all opt-in flags `False`, `exclude_early_exits=False` for Shield/GKP) reproduced exact Track A parity (`S-1`: `2,207`, `t05_active_mae 20.5388`, `t0_false_start_pct 15.990%`, `t0_xp_mae 0.9053`; untuned `S-2`: `2,308`, `227/865/1216`, `t05_active_mae 21.0197`, `t0_false_start_pct 16.317%`, `t0_xp_mae 0.9130`).
+     - Read-only `2026-27` Solio diagnostic ([2026_27_solio_diagnostic.csv](2026_27_solio_diagnostic.csv), `gw13_2026-11-28T2323.csv`, `n_t0=568`, `n_all=5680`): `track_b_restored_default` `9.674m` / `9.809m`, `bucket_a_only` `8.952m` / `9.579m`, `bucket_b_only` `9.574m` / `9.700m`, `bucket_ab` `8.872m` / `9.481m`, `dlite_only` `9.668m` / `9.834m` (zero `2026-27` tuning).
 
 ## Decision
 
-- Shipped frozen **`SP_Soft_Shield_M1`** into `models/participation_state_hybrid.py` (`scale_states_to_target`), `features/internal_xmins.py` (`build_soft_shield_layers`, `build_sparse_gkp_baseline`, `build_frozen_internal_minutes_baseline`), `features/injury_triage.py`, and `commands/injury_triage.py`.
-- Layer 1 native Champion stays pure Official FPL; outfielders stay blank when `--base-csv` is omitted so `65m` starter-floor separation remains intact.
+- Shipped frozen **`SP_Soft_Shield_M1`** + **`Causal Availability History`** + Track A `C3`/`C4` into `models/participation_state_hybrid.py` (`scale_states_to_target`), `features/availability_snapshots.py`, `features/internal_xmins.py`, `features/injury_triage.py`, and `commands/injury_triage.py` (with Track B CLI/Dashboard `synthesize_xmins_override` parity).
+- Falsified Layer 2 healthy-outfield Buckets A, B, and D-lite under `ADR 0073` Q1 Two-Stage Dual-Win Gate: modular opt-in functions (`build_fit_starter_floor`, `build_documented_return_recovery`, `apply_downward_overflow_cap`, `InternalMinutesV2Config`) are retained off by default (`enable_bucket_a=False, enable_bucket_b=False, enable_downward_overflow_cap=False`) while production defaults keep certified Track A parity (`S-1=2,207`, `S-2=2,308`).
+- Layer 1 native Champion stays pure Official FPL; remaining outfield minutes gaps route to Track C (`#259`) pure-history Layer 1 screening (`ADR 0071`).
 
 ## Risks and unknowns
 

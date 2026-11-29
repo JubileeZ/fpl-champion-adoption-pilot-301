@@ -399,6 +399,7 @@ def synthesize_xmins_override(
     reference_date: date | None = None,
     native_mins_map: Mapping[tuple[int, int], float] | None = None,
     include_internal_gkp_baseline: bool = True,
+    seed_processed_dir: Path | None = None,
 ) -> Path:
     """
     Synthesize consolidated 3-tier xMins override CSV.
@@ -407,7 +408,7 @@ def synthesize_xmins_override(
     1. Layer 3a (Top Guard): Targeted Overrides (--set / --set-gw curves & web intel)
     2. Layer 3b (Top Guard): Soft Empirical Shield hard guards (pre-return 0.0m, status='u', 20m/65m ramp)
     3. Layer 2 (Middle, when --base-csv given): External CSV (wins post-return steady-state when > 0.0m)
-    4. Layer 2 (Internal, when --base-csv omitted): Sparse M1 GKP allocation + Soft Empirical recovery curves
+    4. Layer 2 (Internal, when --base-csv omitted): Sparse M1 GKP allocation + Soft Empirical recovery curves (with opt-in v2 outfield modules off by default)
     5. Layer 3b (Fallback): Healthy baseline fallback when Layer 2 absent or depressed post-return
     6. Layer 1 (Base Foundation): Blank cells stay NaN -> Native In-House Champion (outfielders).
     """
@@ -429,12 +430,25 @@ def synthesize_xmins_override(
         from features.builder import load_xmins_override
         base_map = load_xmins_override(base_csv_path, planning_gws)
 
+    internal_v2_map: dict[tuple[int, int], float] = {}
     hard_guard: dict[tuple[int, int], float] = {}
     soft_curve: dict[tuple[int, int], float] = {}
     post_return_fallback: dict[tuple[int, int], float] = {}
     gkp_baseline: dict[tuple[int, int], float] = {}
 
-    if include_broad_pool_shield or (base_csv_path is None and include_internal_gkp_baseline):
+    if base_csv_path is None and include_broad_pool_shield and include_internal_gkp_baseline:
+        from features.internal_xmins import build_internal_minutes_baseline
+
+        ref = reference_date or resolve_gw_reference_date(processed_dir, target_gw)
+        internal_v2_map = build_internal_minutes_baseline(
+            processed_dir,
+            target_gw=target_gw,
+            horizon=horizon,
+            native_mins_map=native_mins_map,
+            seed_processed_dir=seed_processed_dir,
+            reference_date=ref,
+        )
+    elif include_broad_pool_shield or (base_csv_path is None and include_internal_gkp_baseline):
         from features.internal_xmins import build_sparse_gkp_baseline, filter_depressed_post_return
 
         ref = reference_date or resolve_gw_reference_date(processed_dir, target_gw)
@@ -467,6 +481,8 @@ def synthesize_xmins_override(
             key = (int(pid), int(gw))
             if key in target_map:
                 vals.append(float(target_map[key]))
+            elif base_csv_path is None and include_broad_pool_shield and include_internal_gkp_baseline:
+                vals.append(float(internal_v2_map[key]) if key in internal_v2_map else "")
             elif base_csv_path is None and key in gkp_baseline:
                 vals.append(float(gkp_baseline[key]))
             elif key in hard_guard:

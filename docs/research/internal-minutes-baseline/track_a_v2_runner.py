@@ -227,9 +227,9 @@ def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, 
     return meta
 
 
-def evaluate_stage1(season: str, arm: str) -> dict[str, Any]:
+def evaluate_stage1(season: str, arm: str, *, cache_root: Path = CACHE_ROOT) -> dict[str, Any]:
     """Compute Stage 1 state-stratified t=0 and t=0..5 xMins quality + t=0 xP MAE/RMSE."""
-    season_dir = CACHE_ROOT / season
+    season_dir = cache_root / season
     proc = ROOT / f"data/archive/{season}/processed"
     perfs = pd.read_parquet(proc / "player_performances.parquet")
     fixtures = pd.read_parquet(proc / "fixtures.parquet")
@@ -295,9 +295,15 @@ def evaluate_stage1(season: str, arm: str) -> dict[str, Any]:
     }
 
 
-def evaluate_stage2(season: str, arm: str) -> dict[str, Any]:
+def evaluate_stage2(
+    season: str,
+    arm: str,
+    *,
+    cache_root: Path = CACHE_ROOT,
+    model_version_prefix: str = "track-a-v2",
+) -> dict[str, Any]:
     """Run certified 600s gap=0.0 6-GW rolling Strategic MILP replay."""
-    season_dir = CACHE_ROOT / season
+    season_dir = cache_root / season
     meta = json.loads((season_dir / "meta.json").read_text(encoding="utf-8"))
     anchor = OwnershipAnchor.from_dict(meta["anchor"])
     calendar = tuple((int(g), str(c)) for g, c in meta["chip_calendar"])
@@ -317,7 +323,7 @@ def evaluate_stage2(season: str, arm: str) -> dict[str, Any]:
         solve_fn=native_strategic_solve,
         policy=QualityPolicy(mode="certified", target_gap=0.0, time_limit_seconds=DEFAULT_CERTIFIED_TIME_LIMIT_SECONDS),
         checkpoint_dir=cp_dir,
-        model_version_hash=f"track-a-v2-{arm}",
+        model_version_hash=f"{model_version_prefix}-{arm}",
         protocol_hash=f"{season}-strategic-h6",
         chip_calendar=cast(Any, calendar),
     )
@@ -342,11 +348,18 @@ def evaluate_stage2(season: str, arm: str) -> dict[str, Any]:
     }
 
 
-def _eval_prepared_arm(season: str, arm: str, *, stage1_only: bool) -> dict[str, Any]:
-    s1 = evaluate_stage1(season, arm)
+def _eval_prepared_arm(
+    season: str,
+    arm: str,
+    *,
+    stage1_only: bool,
+    cache_root: Path = CACHE_ROOT,
+    model_version_prefix: str = "track-a-v2",
+) -> dict[str, Any]:
+    s1 = evaluate_stage1(season, arm, cache_root=cache_root)
     row: dict[str, Any] = {"season": season, "arm": arm, **s1}
     if not stage1_only:
-        s2 = evaluate_stage2(season, arm)
+        s2 = evaluate_stage2(season, arm, cache_root=cache_root, model_version_prefix=model_version_prefix)
         row.update(s2)
     return row
 

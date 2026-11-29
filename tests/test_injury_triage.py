@@ -459,3 +459,57 @@ def test_synthesize_xmins_override_without_base_csv_applies_sparse_m1_gkp_and_so
     assert res.loc[5, "9_xMins"] == 88.0 * 0.08
     # (d) Targeted override still wins on top
     assert res.loc[4, "8_xMins"] == 42.0
+
+
+def test_synthesize_xmins_override_matches_internal_baseline_v2_and_overlays_targeted(tmp_path: Path) -> None:
+    import pytest
+    from features.internal_xmins import build_internal_minutes_baseline
+
+    ref = date(2026, 10, 20)
+    df_players = pd.DataFrame([
+        {"id": 1, "web_name": "GK1", "club_id": 1, "position_id": 1, "now_cost": 55, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 1},
+        {"id": 2, "web_name": "GK2", "club_id": 1, "position_id": 1, "now_cost": 40, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 2},
+        {"id": 3, "web_name": "NailedOut", "club_id": 1, "position_id": 3, "now_cost": 80, "status": "a", "chance_of_playing_next_round": 100.0, "news": "", "code": 3},
+        {"id": 4, "web_name": "SuspReturn", "club_id": 1, "position_id": 2, "now_cost": 55, "status": "s", "chance_of_playing_next_round": 0.0, "news": "Suspended until 22 Oct", "code": 4},
+    ])
+    df_players.to_parquet(tmp_path / "players.parquet")
+
+    df_fixtures = pd.DataFrame([
+        {"id": g, "gameweek_id": g, "home_club_id": 1, "away_club_id": 2, "kickoff_time": f"2026-10-{14 + g:02d}T14:00:00Z"}
+        for g in range(1, 10)
+    ])
+    df_fixtures.to_parquet(tmp_path / "fixtures.parquet")
+
+    perf_rows = []
+    for g in range(1, 8):
+        perf_rows.append({"player_id": 1, "fixture_id": g, "gameweek_id": g, "minutes": 90, "starts": 1})
+        perf_rows.append({"player_id": 2, "fixture_id": g, "gameweek_id": g, "minutes": 0, "starts": 0})
+        perf_rows.append({"player_id": 3, "fixture_id": g, "gameweek_id": g, "minutes": 88, "starts": 1})
+        perf_rows.append({"player_id": 4, "fixture_id": g, "gameweek_id": g, "minutes": 86 if g < 7 else 0, "starts": 1 if g < 7 else 0})
+    pd.DataFrame(perf_rows).to_parquet(tmp_path / "player_performances.parquet")
+
+    avail = pd.DataFrame([
+        {"player_id": 4, "gameweek_id": 7, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Knock"},
+    ])
+    avail.to_parquet(tmp_path / "availability_history.parquet")
+
+    native_map = {(3, 8): 70.0, (3, 9): 50.0, (4, 8): 25.0, (4, 9): 30.0}
+    expected = build_internal_minutes_baseline(
+        tmp_path, target_gw=8, horizon=2, native_mins_map=native_map, reference_date=ref
+    )
+    out_csv = tmp_path / "out_v2.csv"
+    synthesize_xmins_override(
+        processed_dir=tmp_path,
+        target_gw=8,
+        horizon=2,
+        targeted_overrides={(4, 8): 42.0},
+        base_csv_path=None,
+        output_path=out_csv,
+        reference_date=ref,
+        native_mins_map=native_map,
+    )
+    res = pd.read_csv(out_csv).set_index("ID")
+    assert 3 not in res.index  # Healthy outfielder stays on native Layer 1 by default
+    assert res.loc[1, "8_xMins"] == pytest.approx(expected[(1, 8)])
+    assert res.loc[4, "9_xMins"] == pytest.approx(expected[(4, 9)])
+    assert res.loc[4, "8_xMins"] == pytest.approx(42.0)
