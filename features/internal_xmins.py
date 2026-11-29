@@ -18,6 +18,10 @@ from typing import Mapping
 import numpy as np
 import pandas as pd
 
+from features.availability_snapshots import (
+    filter_causal_availability_history,
+    load_availability_history_parquet,
+)
 from features.injury_triage import (
     compute_healthy_baseline_xmins,
     parse_fpl_return_date,
@@ -41,6 +45,14 @@ SOFT_DOUBTFUL_CURVES: tuple[tuple[int, tuple[float, ...]], ...] = (
     (25, (0.04, 0.23, 0.40, 0.53, 0.54, 0.62)),
     (50, (0.32, 0.64, 0.81, 0.88, 0.93, 0.93)),
     (75, (0.57, 0.83, 0.95, 1.00, 1.00, 1.00)),
+    (100, (1.00, 1.00, 1.00, 1.00, 1.00, 1.00)),
+)
+# S-1 (2025-26) EB-shrunk (k=5 toward SOFT_DOUBTFUL_CURVES, monotone) #1-GKP curves vs healthy a_100
+SOFT_GKP_DOUBTFUL_CURVES: tuple[tuple[int, tuple[float, ...]], ...] = (
+    (0, SOFT_UNKNOWN_CURVE),
+    (25, (0.02, 0.12, 0.36, 0.49, 0.50, 0.71)),
+    (50, (0.23, 0.46, 0.48, 0.63, 0.80, 0.85)),
+    (75, (0.74, 0.78, 0.90, 0.99, 1.00, 1.00)),
     (100, (1.00, 1.00, 1.00, 1.00, 1.00, 1.00)),
 )
 
@@ -94,14 +106,15 @@ def _chance_multiplier(chance: float, status: str, config: InternalXminsConfig) 
     return float(table[-1][1])
 
 
-def soft_doubtful_multiplier(chance: float, step: int) -> float:
+def soft_doubtful_multiplier(chance: float, step: int, *, position_id: int | None = None) -> float:
     """Interpolate S-1 calibrated availability multiplier for ``status='d'/'a'`` with ``chance < 100``."""
+    curves = SOFT_GKP_DOUBTFUL_CURVES if position_id == 1 else SOFT_DOUBTFUL_CURVES
     idx = min(max(int(step), 0), SOFT_CURVE_MAX_STEP)
     if chance <= 0.0:
-        return SOFT_DOUBTFUL_CURVES[0][1][idx]
+        return curves[0][1][idx]
     if chance >= 100.0:
         return 1.0
-    for (c_lo, cur_lo), (c_hi, cur_hi) in zip(SOFT_DOUBTFUL_CURVES, SOFT_DOUBTFUL_CURVES[1:]):
+    for (c_lo, cur_lo), (c_hi, cur_hi) in zip(curves, curves[1:]):
         if c_lo <= chance <= c_hi:
             weight = (chance - c_lo) / max(1, c_hi - c_lo)
             return float(cur_lo[idx] + weight * (cur_hi[idx] - cur_lo[idx]))
@@ -178,6 +191,14 @@ def _extract_club_schedule(
 
 def _build_club_fixture_history(df_fixtures: pd.DataFrame, target_gw: int) -> dict[int, list[int]]:
     """Return ordered list of fixture_ids strictly before `target_gw` per `club_id`."""
+    return {
+        cid: [fid for _gw, fid in pairs]
+        for cid, pairs in _build_club_gw_fixture_history(df_fixtures, target_gw).items()
+    }
+
+
+def _build_club_gw_fixture_history(df_fixtures: pd.DataFrame, target_gw: int) -> dict[int, list[tuple[int, int]]]:
+    """Return ordered `(gameweek_id, fixture_id)` pairs strictly before `target_gw` per `club_id`."""
     if df_fixtures.empty or not _REQUIRED_FIXTURE_COLS.issubset(df_fixtures.columns):
         return {}
     past = df_fixtures[df_fixtures["gameweek_id"] < int(target_gw)].copy()
@@ -185,12 +206,66 @@ def _build_club_fixture_history(df_fixtures: pd.DataFrame, target_gw: int) -> di
         return {}
     sort_cols = [c for c in ("gameweek_id", "kickoff_time", "id") if c in past.columns]
     past = past.sort_values(sort_cols, kind="stable")
-    out: dict[int, list[int]] = {}
+    out: dict[int, list[tuple[int, int]]] = {}
     for _, row in past.iterrows():
+        gw = int(row["gameweek_id"])
         fid = int(row["id"])
         for col in ("home_club_id", "away_club_id"):
-            out.setdefault(int(row[col]), []).append(fid)
+            out.setdefault(int(row[col]), []).append((gw, fid))
     return out
+
+
+def _compute_healthy_start_rates(
+    players: pd.DataFrame,
+    df_fixtures: pd.DataFrame,
+    hist: pd.DataFrame,
+    seed_priors: Mapping[int, tuple[float, float, int]],
+    availability_history: pd.DataFrame | None,
+    target_gw: int,
+) -> dict[int, float]:
+    """Compute causal (`< target_gw`) healthy-only start rate per player, excluding flagged unavailable GWs."""
+    causal_avail = filter_causal_availability_history(availability_history, target_gw)
+    flagged_gws: set[tuple[int, int]] = set()
+    if not causal_avail.empty:
+        unavail_mask = causal_avail["status"].isin(["i", "s", "u", "n"]) | (
+            causal_avail["chance_of_playing_next_round"].notna()
+            & (causal_avail["chance_of_playing_next_round"] <= 25.0)
+        )
+        for row in causal_avail.loc[unavail_mask, ["player_id", "gameweek_id"]].itertuples(index=False):
+            flagged_gws.add((int(row.player_id), int(row.gameweek_id)))
+
+    started_fids_by_pid: dict[int, set[int]] = {}
+    if not hist.empty and {"player_id", "fixture_id", "starts"}.issubset(hist.columns):
+        st_rows = hist[pd.to_numeric(hist["starts"], errors="coerce").fillna(0) > 0]
+        for row in st_rows[["player_id", "fixture_id"]].itertuples(index=False):
+            started_fids_by_pid.setdefault(int(row.player_id), set()).add(int(row.fixture_id))
+
+    club_gw_fids = _build_club_gw_fixture_history(df_fixtures, target_gw)
+    rates: dict[int, float] = {}
+    for _, p_row in players.iterrows():
+        pid = int(p_row["id"])
+        cid = int(p_row["club_id"])
+        seed_rate, _, seed_starts = seed_priors.get(pid, (0.0, 0.0, 0))
+        past_pairs = club_gw_fids.get(cid, [])
+        if not past_pairs:
+            rates[pid] = float(np.clip(seed_rate, 0.0, 1.0)) if seed_starts >= 5 else 1.0
+            continue
+
+        healthy_fids = [fid for gw, fid in past_pairs if (pid, gw) not in flagged_gws]
+        n_healthy = len(healthy_fids)
+        started_set = started_fids_by_pid.get(pid, set())
+        healthy_starts = sum(1 for fid in healthy_fids if fid in started_set)
+
+        if n_healthy >= 3:
+            rate = healthy_starts / n_healthy
+        elif seed_starts >= 5:
+            rate = (healthy_starts + 3.0 * seed_rate) / (n_healthy + 3.0)
+        elif n_healthy >= 1:
+            rate = healthy_starts / n_healthy
+        else:
+            rate = 0.0
+        rates[pid] = float(np.clip(rate, 0.0, 1.0))
+    return rates
 
 
 def _resolve_return_gw(
@@ -461,6 +536,7 @@ def compute_internal_xmins_from_tables(
     seed_players: pd.DataFrame | None = None,
     reference_date: date | None = None,
     config: InternalXminsConfig | None = None,
+    availability_history: pd.DataFrame | None = None,
 ) -> dict[tuple[int, int], float]:
     """Compute configurable `(player_id, gw) -> xMins` strictly from `< target_gw` history and API snapshot."""
     cfg = config or InternalXminsConfig()
@@ -474,6 +550,9 @@ def compute_internal_xmins_from_tables(
     perf_lookup = _build_perf_lookup(hist)
     fit_mins_map, tenure_map, prior_starts_count, prior_start_median, seed_priors = _fit_baseline_and_tenure(
         players, hist, seed_perfs, seed_players, min_prior_starts=cfg.post_return_min_prior_starts
+    )
+    start_rate_map = _compute_healthy_start_rates(
+        players, df_fixtures, hist, seed_priors, availability_history, target_gw
     )
     club_hist_fids = _build_club_fixture_history(df_fixtures, target_gw)
     club_gw_fixtures, club_gw_first_date = _extract_club_schedule(df_fixtures, planning_gws)
@@ -503,6 +582,7 @@ def compute_internal_xmins_from_tables(
             "return_gw": _resolve_return_gw(cid, ret_date, planning_gws, club_gw_first_date),
             "fit_mins": fit_mins_map[pid],
             "has_tenure": tenure_map[pid],
+            "start_rate": start_rate_map[pid],
             "seed_rate": seed_rate,
             "seed_starts": seed_starts,
         }
@@ -516,6 +596,7 @@ def compute_internal_xmins_from_tables(
         chance = float(meta["chance"])  # type: ignore[arg-type]
         return_gw = meta["return_gw"]  # type: ignore[assignment]
         fit_mins = float(meta["fit_mins"])  # type: ignore[arg-type]
+        start_rate = float(meta["start_rate"])  # type: ignore[arg-type]
         step = gw - int(target_gw)
 
         if not cfg.enable_availability_ramp:
@@ -530,7 +611,8 @@ def compute_internal_xmins_from_tables(
                 return 0.0, 0.0
             steady = min(86.0, fit_mins) if bool(meta["has_tenure"]) else base_mins
             if status == "s":
-                return steady / 90.0, steady
+                gated = steady if start_rate >= 0.65 else start_rate * fit_mins
+                return gated / 90.0, gated
             if status == "i":
                 if gw == int(target_gw) and chance <= 0.0:
                     return 0.0, 0.0
@@ -624,6 +706,7 @@ def build_soft_shield_layers(
     seed_perfs: pd.DataFrame | None = None,
     seed_players: pd.DataFrame | None = None,
     reference_date: date | None = None,
+    availability_history: pd.DataFrame | None = None,
 ) -> tuple[dict[tuple[int, int], float], dict[tuple[int, int], float], dict[tuple[int, int], float]]:
     """Build flagged-only Soft Empirical Shield split into (hard_guard, soft_curve, post_return_fallback)."""
     planning_gws = list(range(int(target_gw), int(target_gw) + max(1, int(horizon))))
@@ -633,7 +716,10 @@ def build_soft_shield_layers(
         return {}, {}, {}
 
     hist = _prior_history(df_perfs, target_gw)
-    fit_mins_map, tenure_map, _, _, _ = _fit_baseline_and_tenure(players, hist, seed_perfs, seed_players)
+    fit_mins_map, tenure_map, _, _, seed_priors = _fit_baseline_and_tenure(players, hist, seed_perfs, seed_players)
+    start_rate_map = _compute_healthy_start_rates(
+        players, df_fixtures, hist, seed_priors, availability_history, target_gw
+    )
     club_gw_fixtures, club_gw_first_date = _extract_club_schedule(df_fixtures, planning_gws)
     if not club_gw_fixtures:
         return {}, {}, {}
@@ -645,6 +731,7 @@ def build_soft_shield_layers(
     for _, row in players.iterrows():
         pid = int(row["id"])
         cid = int(row["club_id"])
+        pos = int(row["position_id"])
         status = str(row.get("status", "a") or "a").lower()
         raw_ch = row.get("chance_of_playing_next_round")
         chance = 100.0 if raw_ch is None or pd.isna(raw_ch) else float(raw_ch)
@@ -655,6 +742,7 @@ def build_soft_shield_layers(
         return_gw = _resolve_return_gw(cid, parse_fpl_return_date(news, ref), planning_gws, club_gw_first_date)
         fit_mins = fit_mins_map[pid]
         has_tenure = tenure_map[pid]
+        start_rate = start_rate_map[pid]
 
         for gw in planning_gws:
             n_fix = len(club_gw_fixtures.get((cid, gw), []))
@@ -662,7 +750,12 @@ def build_soft_shield_layers(
                 continue
             step = gw - int(target_gw)
             s_idx = min(max(step, 0), SOFT_CURVE_MAX_STEP)
-            base_m = float(native_mins_map[(pid, gw)]) if native_mins_map is not None and (pid, gw) in native_mins_map else fit_mins * n_fix
+            native_m = (
+                float(native_mins_map[(pid, gw)])
+                if native_mins_map is not None and (pid, gw) in native_mins_map
+                else fit_mins * n_fix
+            )
+            curve_base = 89.0 * n_fix if pos == 1 else native_m
 
             if status == "u":
                 hard_guard[(pid, gw)] = 0.0
@@ -675,13 +768,15 @@ def build_soft_shield_layers(
                     if mult <= 0.0:
                         hard_guard[(pid, gw)] = 0.0
                     elif mult < 0.99:
-                        soft_curve[(pid, gw)] = base_m * mult
+                        soft_curve[(pid, gw)] = curve_base * mult
             elif status == "s":
                 if return_gw is not None:
                     if gw < return_gw:
                         hard_guard[(pid, gw)] = 0.0
                     elif has_tenure:
-                        post_return_fallback[(pid, gw)] = fit_mins * n_fix
+                        restored = (fit_mins if start_rate >= 0.65 else start_rate * fit_mins) * n_fix
+                        if restored > 0.0:
+                            post_return_fallback[(pid, gw)] = restored
                 elif step == 0:
                     hard_guard[(pid, gw)] = 0.0
             elif status == "i":
@@ -699,16 +794,16 @@ def build_soft_shield_layers(
                     if mult <= 0.0:
                         hard_guard[(pid, gw)] = 0.0
                     else:
-                        soft_curve[(pid, gw)] = base_m * mult
+                        soft_curve[(pid, gw)] = curve_base * mult
             elif chance < 100.0:
                 if step == 0 and chance <= 0.0:
                     hard_guard[(pid, gw)] = 0.0
                 elif step <= SOFT_CURVE_MAX_STEP:
-                    mult = soft_doubtful_multiplier(chance, step)
+                    mult = soft_doubtful_multiplier(chance, step, position_id=pos)
                     if mult <= 0.0:
                         hard_guard[(pid, gw)] = 0.0
                     elif mult < 0.99:
-                        soft_curve[(pid, gw)] = base_m * mult
+                        soft_curve[(pid, gw)] = curve_base * mult
 
     return hard_guard, soft_curve, post_return_fallback
 
@@ -781,6 +876,7 @@ def build_frozen_internal_minutes_baseline(
     seed_perfs: pd.DataFrame | None = None,
     seed_players: pd.DataFrame | None = None,
     reference_date: date | None = None,
+    availability_history: pd.DataFrame | None = None,
 ) -> dict[tuple[int, int], float]:
     """Build frozen SP_Soft_Shield_M1 map: Soft Empirical Shield + Sparse M1 GKP (outfielders stay on L1)."""
     hard_guard, soft_curve, post_fallback = build_soft_shield_layers(
@@ -793,6 +889,7 @@ def build_frozen_internal_minutes_baseline(
         seed_perfs=seed_perfs,
         seed_players=seed_players,
         reference_date=reference_date,
+        availability_history=availability_history,
     )
     planning_gws = list(range(int(target_gw), int(target_gw) + max(1, int(horizon))))
     filtered_post = filter_depressed_post_return(df_players, df_fixtures, planning_gws, post_fallback, native_mins_map)
@@ -819,6 +916,7 @@ def build_internal_minutes_baseline(
     seed_processed_dir: Path | None = None,
     reference_date: date | None = None,
     config: InternalXminsConfig | None = None,
+    availability_history: pd.DataFrame | None = None,
 ) -> dict[tuple[int, int], float]:
     """Convenience wrapper loading Parquet tables from processed_dir."""
     players_path = processed_dir / "players.parquet"
@@ -829,6 +927,11 @@ def build_internal_minutes_baseline(
     df_fixtures = pd.read_parquet(fixtures_path)
     perfs_path = processed_dir / "player_performances.parquet"
     df_perfs = pd.read_parquet(perfs_path) if perfs_path.exists() else pd.DataFrame()
+    avail_hist = (
+        filter_causal_availability_history(availability_history, target_gw)
+        if availability_history is not None
+        else load_availability_history_parquet(processed_dir, target_gw)
+    )
 
     seed_perfs = None
     seed_players = None
@@ -851,6 +954,7 @@ def build_internal_minutes_baseline(
             seed_perfs=seed_perfs,
             seed_players=seed_players,
             reference_date=ref,
+            availability_history=avail_hist,
         )
     return compute_internal_xmins_from_tables(
         df_players,
@@ -863,4 +967,5 @@ def build_internal_minutes_baseline(
         seed_players=seed_players,
         reference_date=ref,
         config=config,
+        availability_history=avail_hist,
     )

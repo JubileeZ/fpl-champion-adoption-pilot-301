@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -10,13 +11,17 @@ import pytest
 from features.internal_xmins import (
     SOFT_CURVE_MAX_STEP,
     SOFT_DOUBTFUL_CURVES,
+    SOFT_GKP_DOUBTFUL_CURVES,
     SOFT_SUSPENDED_N_CURVE,
     SOFT_UNKNOWN_CURVE,
     InternalXminsConfig,
     build_frozen_internal_minutes_baseline,
+    build_internal_minutes_baseline,
     build_soft_shield_layers,
     build_sparse_gkp_baseline,
     compute_internal_xmins_from_tables,
+    filter_depressed_post_return,
+    soft_doubtful_multiplier,
 )
 
 
@@ -329,4 +334,137 @@ def test_soft_curve_bounded_to_calibrated_steps_while_hard_guards_and_gkp_span_h
         assert frozen[(2, gw)] == pytest.approx(1.0)
         assert (12, gw) not in frozen
         assert (13, gw) not in frozen
+
+
+def test_bucket_c1_soft_curve_preserves_outfield_native_and_protects_tenured_gkp() -> None:
+    players, fixtures, perfs = _sample_tables()
+    p_gk_doubt = players.copy()
+    p_gk_doubt.loc[p_gk_doubt["id"] == 1, ["status", "chance_of_playing_next_round", "news"]] = [
+        "d",
+        75.0,
+        "Knock - 75% chance",
+    ]
+    # Depressed Layer 1 native_mins_map (e.g. from prior injury drop)
+    native = {(pid, gw): 35.0 for pid in p_gk_doubt["id"] for gw in range(7, 11)}
+    native[(8, 7)] = 4.0
+
+    _, soft_curve, _ = build_soft_shield_layers(
+        p_gk_doubt, fixtures, perfs, target_gw=7, horizon=4, native_mins_map=native, reference_date=date(2025, 10, 10)
+    )
+    d50 = dict(SOFT_DOUBTFUL_CURVES)[50]
+    gkp_d75 = dict(SOFT_GKP_DOUBTFUL_CURVES)[75]
+    # GKP (1) scales 89m with GKP curve, avoiding double-penalty even when native_mins_map is depressed
+    assert soft_curve[(1, 7)] == pytest.approx(89.0 * gkp_d75[0])
+    # Outfield soft_curve preserves native_mins_map (preventing false-start inflation on recovering players)
+    assert soft_curve[(7, 7)] == pytest.approx(35.0 * d50[0])
+
+
+def test_bucket_c2_filter_depressed_post_return_guards_45m_threshold() -> None:
+    players, fixtures, _ = _sample_tables()
+    # Add DGW at GW8 for club 1
+    fix_dgw = pd.concat([
+        fixtures,
+        pd.DataFrame([{"id": 99, "gameweek_id": 8, "home_club_id": 1, "away_club_id": 2, "kickoff_time": "2025-10-21T19:45:00Z"}]),
+    ], ignore_index=True)
+    post_fallback = {
+        (5, 7): 85.0,   # SGW: cutoff = 45.0
+        (5, 8): 170.0,  # DGW: cutoff = 90.0
+        (6, 7): 85.0,   # SGW: cutoff = 45.0
+    }
+    native = {
+        (5, 7): 30.0,   # < 45.0 -> genuinely depressed, must be retained
+        (5, 8): 75.0,   # < 90.0 -> genuinely depressed on DGW, must be retained
+        (6, 7): 63.0,   # >= 45.0 -> Layer 1 healthy enough, must be filtered out (prevents 1-GW mirage)
+    }
+    filtered = filter_depressed_post_return(players, fix_dgw, [7, 8], post_fallback, native)
+    assert (5, 7) in filtered
+    assert (5, 8) in filtered
+    assert (6, 7) not in filtered
+
+
+def test_bucket_c3_gkp_doubtful_curves_and_allocation() -> None:
+    assert soft_doubtful_multiplier(75.0, 0) == pytest.approx(dict(SOFT_DOUBTFUL_CURVES)[75][0])
+    gkp_75_t0 = dict(SOFT_GKP_DOUBTFUL_CURVES)[75][0]
+    assert soft_doubtful_multiplier(75.0, 0, position_id=1) == pytest.approx(gkp_75_t0)
+    assert gkp_75_t0 > soft_doubtful_multiplier(75.0, 0, position_id=3)
+
+    players, fixtures, perfs = _sample_tables()
+    p_gk = players.copy()
+    p_gk.loc[p_gk["id"] == 1, ["status", "chance_of_playing_next_round", "news"]] = ["d", 75.0, "Knock - 75% chance"]
+    # Depressed native_mins_map for GK1 should NOT double-penalize tenured #1 GKP
+    native = {(pid, gw): 40.0 for pid in p_gk["id"] for gw in range(7, 11)}
+    frozen = build_frozen_internal_minutes_baseline(
+        p_gk, fixtures, perfs, target_gw=7, horizon=2, native_mins_map=native, reference_date=date(2025, 10, 10)
+    )
+    assert frozen[(1, 7)] == pytest.approx(89.0 * gkp_75_t0)
+    assert frozen[(2, 7)] == pytest.approx(90.0 - 89.0 * gkp_75_t0)
+
+
+def test_bucket_c4_suspension_start_rate_gate_and_causal_availability_history(tmp_path: Path) -> None:
+    players, fixtures, perfs = _sample_tables()
+    # Add rotation player (15) with 2 starts in 6 club fixtures (GW1..6) returning from suspension in GW7
+    rot_player = pd.DataFrame([
+        {"id": 15, "web_name": "RotSusp", "club_id": 1, "position_id": 2, "now_cost": 45, "status": "s", "chance_of_playing_next_round": 0.0, "news": "Suspended until 12 Oct", "code": 115},
+    ])
+    p_all = pd.concat([players, rot_player], ignore_index=True)
+    rot_perfs = pd.DataFrame([
+        {"player_id": 15, "fixture_id": gw, "gameweek_id": gw, "minutes": 85 if gw <= 2 else 0, "starts": 1 if gw <= 2 else 0}
+        for gw in range(1, 7)
+    ])
+    perfs_all = pd.concat([perfs, rot_perfs], ignore_index=True)
+    native = {(pid, gw): 10.0 for pid in p_all["id"] for gw in range(7, 11)}
+
+    _, _, post_no_hist = build_soft_shield_layers(
+        p_all, fixtures, perfs_all, target_gw=7, horizon=2, native_mins_map=native, reference_date=date(2025, 10, 10)
+    )
+    # Without causal history: 2/6 starts -> start_rate = 1/3, fit_mins = 85 -> ~28.33m (NOT 85m!)
+    assert post_no_hist[(15, 7)] == pytest.approx((2.0 / 6.0) * 85.0, abs=0.1)
+
+    # With causal availability history showing player 15 was injured (status='i') in GW3..5 (3 missed injured GWs):
+    # Healthy denominator shrinks from 6 to 3 -> start_rate = 2/3 >= 0.65 -> restores full fit_mins = 85.0m.
+    # Future rows (gameweek_id >= 7) MUST be strictly ignored!
+    avail_hist = pd.DataFrame([
+        {"player_id": 15, "gameweek_id": 1, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""},
+        {"player_id": 15, "gameweek_id": 2, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""},
+        {"player_id": 15, "gameweek_id": 3, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Injured"},
+        {"player_id": 15, "gameweek_id": 4, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Injured"},
+        {"player_id": 15, "gameweek_id": 5, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Injured"},
+        {"player_id": 15, "gameweek_id": 6, "status": "a", "chance_of_playing_next_round": 100.0, "news": ""},
+        {"player_id": 15, "gameweek_id": 7, "status": "i", "chance_of_playing_next_round": 0.0, "news": "Future leak"},
+    ])
+    _, _, post_with_hist = build_soft_shield_layers(
+        p_all,
+        fixtures,
+        perfs_all,
+        target_gw=7,
+        horizon=2,
+        native_mins_map=native,
+        reference_date=date(2025, 10, 10),
+        availability_history=avail_hist,
+    )
+    assert post_with_hist[(15, 7)] == pytest.approx(85.0, abs=0.1)
+
+    # Strict zero-lookahead check vs clean <7 history
+    _, _, post_clean_hist = build_soft_shield_layers(
+        p_all,
+        fixtures,
+        perfs_all,
+        target_gw=7,
+        horizon=2,
+        native_mins_map=native,
+        reference_date=date(2025, 10, 10),
+        availability_history=avail_hist[avail_hist["gameweek_id"] < 7],
+    )
+    assert post_with_hist == post_clean_hist
+
+    # Graceful fallback when availability_history.parquet is absent in processed_dir
+    proc_dir = tmp_path / "processed"
+    proc_dir.mkdir()
+    p_all.to_parquet(proc_dir / "players.parquet", index=False)
+    fixtures.to_parquet(proc_dir / "fixtures.parquet", index=False)
+    perfs_all.to_parquet(proc_dir / "player_performances.parquet", index=False)
+    res_fallback = build_internal_minutes_baseline(
+        proc_dir, target_gw=7, horizon=2, native_mins_map=native, reference_date=date(2025, 10, 10)
+    )
+    assert res_fallback[(15, 7)] == pytest.approx((2.0 / 6.0) * 85.0, abs=0.1)
 

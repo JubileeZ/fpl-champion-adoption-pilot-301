@@ -28,6 +28,7 @@ async def test_refresh_data_fetches_player_summaries():
          patch("commands.refresh_data.get_jwt_token", mock_get_jwt), \
          mock_process as mock_process_dir, \
          patch("commands.refresh_data.append_price_snapshot") as mock_price_snapshot, \
+         patch("commands.refresh_data.sync_availability_history_cache", return_value=None) as mock_sync_avail, \
          patch("commands.refresh_data.prune_stale_element_summaries", return_value=0) as mock_prune, \
          patch("commands.refresh_data.pin_season_archive") as mock_pin:
         mock_pin.return_value = LiveSeasonPin(
@@ -52,6 +53,7 @@ async def test_refresh_data_fetches_player_summaries():
         mock_process_dir.assert_called_once()
         mock_prune.assert_called_once_with(mock_process_dir.call_args.args[0])
         mock_price_snapshot.assert_called_once()
+        mock_sync_avail.assert_called_once()
         mock_pin.assert_called_once()
 
 
@@ -67,6 +69,7 @@ async def test_refresh_data_logs_hash_and_does_not_invoke_git(caplog):
          patch("commands.refresh_data.get_jwt_token", AsyncMock(side_effect=Exception("No auth"))), \
          patch("commands.refresh_data.process_directory"), \
          patch("commands.refresh_data.append_price_snapshot"), \
+         patch("commands.refresh_data.sync_availability_history_cache", return_value=None), \
          patch("commands.refresh_data.prune_stale_element_summaries", return_value=0), \
          patch("commands.refresh_data.pin_season_archive", return_value=pin), \
          caplog.at_level("INFO"):
@@ -90,6 +93,7 @@ async def test_refresh_data_concurrency_and_milestones(caplog: pytest.LogCapture
          patch("commands.refresh_data.get_jwt_token", AsyncMock(side_effect=Exception("No auth"))), \
          patch("commands.refresh_data.process_directory"), \
          patch("commands.refresh_data.append_price_snapshot"), \
+         patch("commands.refresh_data.sync_availability_history_cache", return_value=None), \
          patch("commands.refresh_data.prune_stale_element_summaries", return_value=0), \
          patch("commands.refresh_data.pin_season_archive", return_value=pin), \
          caplog.at_level("INFO"):
@@ -221,5 +225,48 @@ async def test_refresh_data_authenticated_active_chip_fetches_entry_history(tmp_
         await main([])
     mock_hist.assert_called_once()
     assert mock_hist.call_args.args[1] == 42
+
+
+@pytest.mark.asyncio
+async def test_refresh_data_syncs_availability_history_and_fails_soft(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    mock_bootstrap = {"events": [{"id": 1, "is_current": True}], "elements": []}
+    pin = LiveSeasonPin(processed_dir=MagicMock(), content_hash="abc", changed=False)
+    expected_out = tmp_path / "data" / "processed" / "availability_history.parquet"
+
+    with patch("commands.refresh_data.fetch_bootstrap_static", AsyncMock(return_value=mock_bootstrap)), \
+         patch("commands.refresh_data.fetch_gameweek_fixtures", AsyncMock(return_value=[])), \
+         patch("commands.refresh_data.get_jwt_token", AsyncMock(side_effect=Exception("No auth"))), \
+         patch("commands.refresh_data.process_directory"), \
+         patch("commands.refresh_data.append_price_snapshot"), \
+         patch("commands.refresh_data.prune_stale_element_summaries", return_value=0), \
+         patch("commands.refresh_data.pin_season_archive", return_value=pin), \
+         patch("commands.refresh_data.sync_availability_history_cache", return_value=expected_out) as mock_sync, \
+         patch("commands.refresh_data.PROJECT_ROOT", tmp_path), \
+         caplog.at_level("INFO"):
+        from commands.refresh_data import main
+        await main(["--season", "2026-27"])
+
+    mock_sync.assert_called_once_with(
+        "2026-27",
+        tmp_path / "data" / "processed",
+        snapshot_root=tmp_path / "data" / "availability-snapshots",
+        project_root=tmp_path,
+    )
+    assert "Causal availability history synced" in caplog.text
+
+    caplog.clear()
+    with patch("commands.refresh_data.fetch_bootstrap_static", AsyncMock(return_value=mock_bootstrap)), \
+         patch("commands.refresh_data.fetch_gameweek_fixtures", AsyncMock(return_value=[])), \
+         patch("commands.refresh_data.get_jwt_token", AsyncMock(side_effect=Exception("No auth"))), \
+         patch("commands.refresh_data.process_directory"), \
+         patch("commands.refresh_data.append_price_snapshot"), \
+         patch("commands.refresh_data.prune_stale_element_summaries", return_value=0), \
+         patch("commands.refresh_data.pin_season_archive", return_value=pin), \
+         patch("commands.refresh_data.sync_availability_history_cache", side_effect=RuntimeError("boom")), \
+         patch("commands.refresh_data.PROJECT_ROOT", tmp_path), \
+         caplog.at_level("WARNING"):
+        await main(["--season", "2026-27"])
+
+    assert "Causal availability history sync skipped: boom" in caplog.text
 
 

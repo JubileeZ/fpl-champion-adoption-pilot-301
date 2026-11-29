@@ -126,12 +126,14 @@ def _build_broad_pool_shield_layers(
     if not players_path.exists() or not fixtures_path.exists():
         return {}, {}, {}
 
+    from features.availability_snapshots import load_availability_history_parquet
     from features.internal_xmins import build_soft_shield_layers
 
     df_players = pd.read_parquet(players_path)
     df_fixtures = pd.read_parquet(fixtures_path)
     perfs_path = processed_dir / "player_performances.parquet"
     df_perfs = pd.read_parquet(perfs_path) if perfs_path.exists() else pd.DataFrame()
+    avail_hist = load_availability_history_parquet(processed_dir, target_gw)
     ref = reference_date or resolve_gw_reference_date(processed_dir, target_gw)
     return build_soft_shield_layers(
         df_players,
@@ -141,6 +143,7 @@ def _build_broad_pool_shield_layers(
         horizon,
         native_mins_map=native_mins_map,
         reference_date=ref,
+        availability_history=avail_hist,
     )
 
 

@@ -7,15 +7,15 @@
 
 ## Work Packet (SFDBN)
 
-- **Status:** `/grill-with-docs` Q1–Q7 complete; ADR 0073, CONTEXT.md, and GitHub issues #256–#259 ready; implementation unstarted.
-- **Files:** `docs/adr/0073-internal-minutes-baseline-v2-and-causal-availability-history.md`, `docs/adr/README.md`, `CONTEXT.md`, `docs/agents/current-state.md`, `ROADMAP.md`, `.agents/handoff-pointer`
-- **Decisions:** Path 1 (Layer 2 `v2` first -> Layer 1 pure-history screen). Q1 Two-Stage Dual-Win Gate (`t=0..5` state-stratified xMins + `false_start_pct` AND certified `S-1`/`S-2` rolling MILP > `2,207`/`2,308`, preserving ADR 0072; `2026-27` Solio diagnostic read-only). Q2/Q2-rev Buckets A+B+C (`50.8%` of `8.81m` Solio MAE; GKP `M1` `0.48m`) + isolated downward-only `>900m` overflow cap toggle (D-lite). Q3/Q5 causal `< target_gw` availability history (`availability_history.parquet` synced from `origin/availability-snapshots` + live captures, `S-1`/`S-2` `gw*.json.xz`, single-snapshot fallback). Q4 Track C screens up to 3 pure-history Layer 1 levers (`xmins_if_start`, `Trailing Start Window`, `0.5^h` decay) via Track B `S-1` before `ADR 0071`.
+- **Status:** Track A (#257) verified locally on `feat/availability-history-and-shield-fixes` (two-axis `/code-review` PASS, `track_a_v2_verification.csv` Stage 1 win + `S-1=2,207` / untuned `S-2=2,308` parity); awaiting PR/merge before Track B (#258).
+- **Files:** `features/availability_snapshots.py`, `commands/refresh_data.py`, `features/internal_xmins.py`, `features/injury_triage.py`, `tests/test_availability_snapshots.py`, `tests/test_internal_xmins.py`, `tests/test_refresh_data.py`, `docs/research/internal-minutes-baseline/track_a_v2_runner.py`, `docs/research/internal-minutes-baseline/track_a_v2_verification.csv`, `docs/adr/0073-internal-minutes-baseline-v2-and-causal-availability-history.md`, `CONTEXT.md`, `docs/agents/current-state.md`, `ROADMAP.md`
+- **Decisions:** Path 1 (Layer 2 `v2` first -> Layer 1 pure-history screen). Q1 Two-Stage Dual-Win Gate (`t=0..5` state-stratified xMins + `false_start_pct` AND certified `S-1`/`S-2` rolling MILP, preserving ADR 0072; `2026-27` Solio diagnostic read-only). Track A `S-1` ablation falsified outfield `C1` (`-35` pts, `+1.545pp` false starts) and `C2 > 45m` (`-66`/`-34` pts, restored `45m`), shipping `Causal Availability History` + GKP `C3` (`89m` + `SOFT_GKP_DOUBTFUL_CURVES`) + `C4` (`status='s'` `start_rate >= 0.65` gate). Q2/Q2-rev Buckets A+B (`Track B #258`) + isolated downward-only `>900m` overflow cap toggle (D-lite). Q4 Track C screens up to 3 pure-history Layer 1 levers (`xmins_if_start`, `Trailing Start Window`, `0.5^h` decay) via Track B `S-1` before `ADR 0071`.
 - **Blocked:** None
-- **Next:** On updated `main`, branch `git checkout -b feat/availability-history-and-shield-fixes` and execute Track A (#257) via TDD + two-axis `/code-review` + `bash tests/verify.sh`.
+- **Next:** Merge Track A PR (#257), update GitHub #257/#256, then branch from updated `main` for Track B (#258: injury-aware outfield starter floor A, documented-injury return recovery B, isolated D-lite toggle, Q1 Dual-Win `> 2,207` / `> 2,308` certification).
 
 ## Todo
 
-- [ ] Track A (#257): Causal Availability History cache (`data/processed/availability_history.parquet`) + Bucket C `SP_Soft_Shield` fixes
+- [x] Track A (#257): Causal Availability History cache (`data/processed/availability_history.parquet`) + `S-1`-validated Bucket C `SP_Soft_Shield` fixes (`C3` + `C4`, outfield `C1`/`C2>45m` falsified)
 - [ ] Track B (#258): Injury-aware outfield starter floor (A), documented-injury return recovery (B), optional downward overflow cap (D-lite), Q1 Dual-Win certification
 - [ ] Track C (#259): Phase 2 Layer 1 Track B `S-1` screen + up to 3 pure-history levers (`ADR 0071`, `candidate_ledger.csv`)
 
