@@ -29,6 +29,7 @@ from clients.fpl_api import (
     fetch_entry_transfers,
 )
 from clients.fpl_auth import get_jwt_token
+from features.availability_snapshots import sync_availability_history_cache
 from features.processor import process_directory, reconstruct_free_transfers
 from commands.capture_availability_snapshot import capture_payload
 from commands.price_report import append_price_snapshot
@@ -365,6 +366,18 @@ async def main(argv: list[str] | None = None) -> None:
             logger.info(f"Price history appended to {price_history_path}")
         except (FileNotFoundError, ValueError) as e:
             logger.warning(f"Price history snapshot skipped: {e}")
+
+        try:
+            avail_path = sync_availability_history_cache(
+                args.season,
+                processed_dir,
+                snapshot_root=PROJECT_ROOT / "data" / "availability-snapshots",
+                project_root=PROJECT_ROOT,
+            )
+            if avail_path is not None:
+                logger.info(f"Causal availability history synced to {avail_path}")
+        except Exception as exc:
+            logger.warning(f"Causal availability history sync skipped: {exc}")
 
         pin = pin_season_archive(args.season, raw_dir, processed_dir)
         if pin.changed:
