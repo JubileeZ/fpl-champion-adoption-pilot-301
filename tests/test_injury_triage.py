@@ -168,10 +168,24 @@ def test_select_scouting_targets():
         assert p["price"] <= 4.5
 
 
-def test_synthesize_xmins_override_cascade_precedence(tmp_path: Path):
-    proc = resolve_operational_processed_dir(Path("."))
+def test_synthesize_xmins_override_cascade_precedence(tmp_path: Path) -> None:
     out_csv = tmp_path / "xmins_override.csv"
     ref = date(2026, 10, 20)
+    pd.DataFrame([
+        {"id": 12, "web_name": "Saka", "club_id": 1, "position_id": 3,
+         "now_cost": 100, "status": "a", "chance_of_playing_next_round": None, "news": ""},
+        {"id": 411, "web_name": "Haaland", "club_id": 2, "position_id": 4,
+         "now_cost": 140, "status": "a", "chance_of_playing_next_round": None, "news": ""},
+        {"id": 63, "web_name": "Milosavljević", "club_id": 1, "position_id": 2,
+         "now_cost": 45, "status": "i", "chance_of_playing_next_round": 0.0,
+         "news": "Thigh injury - Expected back 31 Oct"},
+    ]).to_parquet(tmp_path / "players.parquet")
+    pd.DataFrame([
+        {"id": 1, "gameweek_id": 8, "home_club_id": 1, "away_club_id": 2,
+         "kickoff_time": "2026-10-24T14:00:00Z"},
+        {"id": 2, "gameweek_id": 9, "home_club_id": 2, "away_club_id": 1,
+         "kickoff_time": "2026-10-31T14:00:00Z"},
+    ]).to_parquet(tmp_path / "fixtures.parquet")
 
     # 1. Base External CSV (Tier 2) gives Haaland 80m, Saka 85m, and Milosavljević 75m (stale external data)
     base_csv = tmp_path / "base_fpl_review.csv"
@@ -190,7 +204,7 @@ def test_synthesize_xmins_override_cascade_precedence(tmp_path: Path):
     }
 
     path = synthesize_xmins_override(
-        processed_dir=proc,
+        processed_dir=tmp_path,
         target_gw=8,
         horizon=2,
         targeted_overrides=targeted,
