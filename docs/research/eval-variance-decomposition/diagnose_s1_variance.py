@@ -127,6 +127,7 @@ RISK_VARIANTS: tuple[str, ...] = (
     "step_72",
     "prob_risk",
 )
+CHECK4B_VARIANTS: tuple[str, ...] = ("floor_ramp_35_65", "floor_ramp_40_65")
 RISK_PANEL_GWS: tuple[int, ...] = (1, 2, 4, 6, 10, 12, 16, 20, 24, 28, 30, 34)
 
 ALT_CALENDARS: dict[str, tuple[tuple[int, Chip], ...]] = {
@@ -1129,6 +1130,11 @@ def _compute_risk_terms(
                 m_clip = round(min(75.0, max(45.0, m)) / 7.5) * 7.5
                 out_pen[pid, gw] = (10.0 * (75.0 - m_clip) / 30.0) if is_outfield else 0.0
                 bc_con[pid, gw] = (m_clip - 45.0) / 30.0
+            elif variant in ("floor_ramp_35_65", "floor_ramp_40_65"):
+                width = 30.0 if variant == "floor_ramp_35_65" else 25.0
+                lower = 65.0 - width
+                out_pen[pid, gw] = (10.0 * min(1.0, max(0.0, (65.0 - m) / width))) if is_outfield else 0.0
+                bc_con[pid, gw] = min(1.0, max(0.0, (m - lower) / width))
             elif variant == "prob_risk":
                 ps = p_start_map.get((pid, gw), 0.0)
                 pdnp = p_dnp_map.get((pid, gw), 1.0)
@@ -1597,9 +1603,14 @@ def _solve_variant(
     )
     gw0 = weeks[0]
     col_vals = list(model.getSolution().col_value)
+    scored_pids = (
+        decision.lineup.starters + decision.lineup.bench
+        if chip_by_gw.get(gw0) == "bench_boost"
+        else decision.lineup.starters
+    )
     starter_pen = sum(
         risk.outfield_penalty[pid, gw0]
-        for pid in decision.lineup.starters
+        for pid in scored_pids
         if players[pid].position != "GK"
     )
     cover_slack = float(col_vals[hvars["cover"][gw0].index])
@@ -1891,6 +1902,114 @@ def phase_check4(workers: int) -> None:
     print("[check4] Completed risk-control head-to-head and 38-GW rolling verification.", flush=True)
 
 
+def phase_check4b(workers: int) -> None:
+    """Evaluate floor-anchored [35m, 65m] and [40m, 65m] ramps against native_65 on S-1."""
+    _assert_s1_access()
+    for arm in (BASE_ARM, "bucket_ab"):
+        tb.prepare_arm(SEASON, arm, use_avail_history=True)
+    missing_l1 = [gw for gw in range(1, 39) if not (CACHE / f"l1_native/wide/gw{gw:02d}.parquet").is_file()]
+    if missing_l1:
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            for fut in as_completed([ex.submit(_build_l1_native_gw, gw) for gw in missing_l1]):
+                fut.result()
+
+    anchor, calendar = _load_meta()
+    outcomes_by_gw, blend_by_gw, _ = _load_outcomes_and_blends()
+    wides_base = {gw: _load_wide(BASE_ARM, gw) for gw in range(1, 39)}
+    base_traj = _run_named_replay(BASE_ARM, wides_base, CACHE / "rolling" / BASE_ARM, calendar, anchor, outcomes_by_gw)
+
+    # 1. Exact 0%-loss pruning parity checks on GW1 and GW10
+    parity_tasks = [
+        (variant, gw, base_traj.records[gw - 1].pre_state, calendar)
+        for variant in CHECK4B_VARIANTS
+        for gw in (1, 10)
+    ]
+    print(f"[check4b] Running {len(parity_tasks)} 0%-loss pruning parity checks...", flush=True)
+    parity_rows: list[dict[str, Any]] = []
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for fut in as_completed([ex.submit(_pruning_parity_task, cast(Any, t)) for t in parity_tasks]):
+            parity_rows.append(fut.result())
+    pd.DataFrame(parity_rows).sort_values(["variant", "gw"]).to_csv(OUT_DIR / "risk_check4b_pruning_parity.csv", index=False)
+
+    # 2. 12-GW stratified panel (2 floor-anchored variants x 3 arms x 12 GWs = 72 solves)
+    panel_tasks = [
+        (arm, variant, gw, cast(ReplayState, base_traj.records[gw - 1].pre_state), outcomes_by_gw[gw], blend_by_gw[gw], calendar)
+        for gw in RISK_PANEL_GWS
+        for arm in RISK_ARMS
+        for variant in CHECK4B_VARIANTS
+    ]
+    print(f"[check4b] Running {len(panel_tasks)} risk-panel solves (workers={workers})...", flush=True)
+    panel_rows: list[dict[str, Any]] = []
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for fut in as_completed([ex.submit(_risk_panel_task, t) for t in panel_tasks]):
+            panel_rows.append(fut.result())
+
+    sp_starters = {(r["variant"], r["gw"]): set(r["starters"]) for r in panel_rows if r["arm"] == "SP_Soft_Shield_M1"}
+    for r in panel_rows:
+        r["xi_overlap_vs_sp"] = len(set(r["starters"]) & sp_starters[(r["variant"], r["gw"])])
+        r.pop("starters", None)
+
+    df_new = pd.DataFrame(panel_rows)
+    prev_panel = pd.read_csv(OUT_DIR / "risk_panel_deadlines.csv")
+    df_native = prev_panel[prev_panel["variant"] == "native_65"].copy()
+    df_all = pd.concat([df_native, df_new], ignore_index=True).sort_values(["variant", "arm", "gw"])
+    df_all.to_csv(OUT_DIR / "risk_check4b_panel_deadlines.csv", index=False)
+
+    sp_totals = (
+        df_all[df_all["arm"] == "SP_Soft_Shield_M1"]
+        .groupby("variant", as_index=False)
+        .agg(sp_real=("realized_net", "sum"), sp_blend=("blend50_net", "sum"))
+        .set_index("variant")
+    )
+    panel_sum = (
+        df_all.groupby(["variant", "arm"], as_index=False)
+        .agg(
+            exact_gws=("exact", "sum"),
+            realized_net=("realized_net", "sum"),
+            blend50_net=("blend50_net", "sum"),
+            mean_pool_size=("pruning_pool_size", "mean"),
+            mean_prune_pct=("prune_pct", "mean"),
+            mean_wall_seconds=("wall_seconds", "mean"),
+            max_wall_seconds=("wall_seconds", "max"),
+            mean_solver_seconds=("solver_seconds", "mean"),
+            mean_risk_penalty=("starter_risk_penalty", "mean"),
+            mean_cover_slack=("bench_cover_slack", "mean"),
+            sub65_outfield_starters=("sub65_outfield_starters", "sum"),
+            no_show_starters=("no_show_starters", "sum"),
+            sub60_actual_starters=("sub60_actual_starters", "sum"),
+            mean_xi_overlap_vs_sp=("xi_overlap_vs_sp", "mean"),
+        )
+    )
+    panel_sum["delta_realized_vs_sp"] = [
+        int(r["realized_net"] - sp_totals.loc[r["variant"], "sp_real"]) for _, r in panel_sum.iterrows()
+    ]
+    panel_sum["delta_blend50_vs_sp"] = [
+        round(float(r["blend50_net"] - sp_totals.loc[r["variant"], "sp_blend"]), 2) for _, r in panel_sum.iterrows()
+    ]
+    panel_sum.to_csv(OUT_DIR / "risk_check4b_panel_summary.csv", index=False)
+
+    # 3. Full 38-GW rolling verification (6 replays) + native_65 reference from risk_rolling_verification.csv
+    roll_tasks = [
+        (arm, variant, calendar, anchor, outcomes_by_gw)
+        for variant in CHECK4B_VARIANTS
+        for arm in RISK_ARMS
+    ]
+    print(f"[check4b] Running {len(roll_tasks)} full 38-GW floor-ramp verification replays (workers={workers})...", flush=True)
+    roll_rows: list[dict[str, Any]] = []
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for fut in as_completed([ex.submit(_run_variant_rolling_task, t) for t in roll_tasks]):
+            roll_rows.append(fut.result())
+
+    df_roll_new = pd.DataFrame(roll_rows)
+    sp_net_by_var = df_roll_new[df_roll_new["arm"] == "SP_Soft_Shield_M1"].set_index("variant")["net"]
+    df_roll_new["delta_vs_sp"] = [int(r["net"] - sp_net_by_var.loc[r["variant"]]) for _, r in df_roll_new.iterrows()]
+    prev_roll = pd.read_csv(OUT_DIR / "risk_rolling_verification.csv")
+    df_roll_native = prev_roll[prev_roll["variant"] == "native_65"].copy()
+    df_roll_all = pd.concat([df_roll_native, df_roll_new], ignore_index=True).sort_values(["variant", "arm"])
+    df_roll_all.to_csv(OUT_DIR / "risk_check4b_rolling_verification.csv", index=False)
+    print("[check4b] Completed floor-anchored ramp verification.", flush=True)
+
+
 def phase_verify() -> None:
     ind = pd.read_csv(OUT_DIR / "independent_summary.csv").set_index("arm")
     for arm, exp in RETAINED_TRACK_B_NET.items():
@@ -1930,7 +2049,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="S-1 evaluation variance decomposition & solver decoupling diagnostic")
     parser.add_argument(
         "--phase",
-        choices=("prepare", "check1", "check2", "check3", "check4", "verify", "all"),
+        choices=("prepare", "check1", "check2", "check3", "check4", "check4b", "verify", "all"),
         default="all",
     )
     parser.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 4))
@@ -1947,6 +2066,8 @@ def main() -> None:
         phase_check3(args.workers)
     if args.phase in ("check4", "all"):
         phase_check4(args.workers)
+    if args.phase == "check4b":
+        phase_check4b(args.workers)
     if args.phase in ("verify", "all"):
         phase_verify()
 
