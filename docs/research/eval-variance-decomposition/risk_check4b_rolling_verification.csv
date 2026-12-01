@@ -1,0 +1,10 @@
+variant,arm,gross,hits,net,optimal_gws,transfers,no_show_starters,sub60_actual_starters,total_solver_seconds,max_gw_solver_seconds,delta_vs_sp
+floor_ramp_35_65,L1_native,2173,20,2153,38,79,14,34,424.02,46.8,-26
+floor_ramp_35_65,SP_Soft_Shield_M1,2195,16,2179,38,77,13,32,369.65,39.8,0
+floor_ramp_35_65,bucket_ab,2168,16,2152,38,80,16,37,341.02,32.35,-27
+floor_ramp_40_65,L1_native,2141,8,2133,38,77,14,33,492.71,75.89,-46
+floor_ramp_40_65,SP_Soft_Shield_M1,2195,16,2179,38,77,13,31,303.85,31.45,0
+floor_ramp_40_65,bucket_ab,2146,24,2122,38,80,10,33,409.71,79.81,-57
+native_65,L1_native,2132,12,2120,38,79,15,37,276.37,45.1,-87
+native_65,SP_Soft_Shield_M1,2227,20,2207,38,79,12,33,669.79,72.91,0
+native_65,bucket_ab,2193,28,2165,38,78,8,31,774.71,227.49,-42

@@ -1,0 +1,5 @@
+arm,variant,gw,raw_pool_size,pruning_pool_size,pruned_objective,unpruned_objective,abs_obj_diff,pruned_wall_seconds,unpruned_wall_seconds,parity_pass
+SP_Soft_Shield_M1,floor_ramp_35_65,1,637,460,249.2513,249.2513,0.0,3.423826,4.504326,True
+SP_Soft_Shield_M1,floor_ramp_35_65,10,592,500,300.943008,300.943008,0.0,22.91564,31.014605,True
+SP_Soft_Shield_M1,floor_ramp_40_65,1,637,459,247.53339,247.53339,0.0,3.326014,4.514526,True
+SP_Soft_Shield_M1,floor_ramp_40_65,10,592,500,300.943008,300.943008,0.0,23.392942,26.780009,True
