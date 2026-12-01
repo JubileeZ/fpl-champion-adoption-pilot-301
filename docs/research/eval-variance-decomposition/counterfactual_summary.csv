@@ -1,0 +1,4 @@
+arm,base_net,cand_net,cand_pts_base_mins_net,base_pts_cand_mins_net,full_delta_net,xp_delta_at_base_mins,xmins_delta_at_base_pts,interaction_net,xp_average_contrast,xmins_average_contrast,first_diverge_cand_gw,first_diverge_pb_gw,first_diverge_bp_gw,cand_sub65_starters,bp_sub65_starters,pb_sub65_starters,base_sub65_starters
+bucket_a_only,2207,2199,2147,2232,-8,-60,25,27,-46.5,38.5,2,2,2,7,8,10,10
+bucket_ab,2207,2165,2150,2232,-42,-57,25,-10,-62.0,20.0,2,2,2,9,8,9,10
+bucket_b_cons,2207,2118,2207,2111,-89,0,-96,7,3.5,-92.5,2,6,2,11,10,10,10

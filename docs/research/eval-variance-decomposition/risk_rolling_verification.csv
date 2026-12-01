@@ -1,0 +1,13 @@
+variant,arm,gross,hits,net,optimal_gws,transfers,no_show_starters,sub60_actual_starters,total_solver_seconds,max_gw_solver_seconds,delta_vs_sp
+native_65,L1_native,2132,12,2120,38,79,15,37,276.37,45.1,-87
+native_65,SP_Soft_Shield_M1,2227,20,2207,38,79,12,33,669.79,72.91,0
+native_65,bucket_ab,2193,28,2165,38,78,8,31,774.71,227.49,-42
+prob_risk,L1_native,2151,16,2135,38,81,14,32,495.83,64.59,28
+prob_risk,SP_Soft_Shield_M1,2127,20,2107,38,81,10,29,452.58,43.7,0
+prob_risk,bucket_ab,2219,16,2203,38,81,10,37,364.11,58.98,96
+ramp_5band,L1_native,2172,28,2144,38,80,11,33,296.49,21.37,-61
+ramp_5band,SP_Soft_Shield_M1,2229,24,2205,38,79,13,33,310.94,36.95,0
+ramp_5band,bucket_ab,2168,16,2152,38,82,11,37,460.47,68.74,-53
+ramp_soft,L1_native,2215,24,2191,38,81,16,34,418.8,51.68,61
+ramp_soft,SP_Soft_Shield_M1,2166,36,2130,38,83,10,31,416.98,49.46,0
+ramp_soft,bucket_ab,2226,20,2206,38,80,11,33,468.16,80.13,76
