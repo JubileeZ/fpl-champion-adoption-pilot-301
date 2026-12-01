@@ -1,0 +1,5 @@
+arm,k_alternatives,reference_net,reference_delta_net,alt_mean_net,alt_sd_net,alt_mean_delta_net,alt_sd_delta_net,alt_min_delta_net,alt_max_delta_net,alt_delta_range,pooled_k4_mean_delta,pooled_k4_sd_delta,pooled_k4_delta_range,alternatives_with_win,alternatives_with_tie,alternatives_with_loss,mean_pairwise_weekly_delta_corr,alt_mean_se_season_hac
+track_b_restored_default,3,2207,0,2194.67,63.85,0.0,0.0,0,0,0,0.0,0.0,0,0,3,0,,0.0
+bucket_a_only,3,2199,-8,2199.33,33.61,4.67,45.54,-26,57,83,1.5,37.72,83,1,0,2,0.202,57.35
+bucket_ab,3,2165,-42,2154.0,64.65,-40.67,11.02,-48,-28,20,-41.0,9.02,20,0,0,3,0.3245,57.65
+bucket_b_cons,3,2118,-89,2185.33,58.82,-9.33,8.33,-16,0,16,-29.25,40.41,89,0,1,2,0.0887,19.46
