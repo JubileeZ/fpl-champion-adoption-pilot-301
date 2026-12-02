@@ -96,6 +96,7 @@ def test_strategic_replay_options_and_horizon_clipping() -> None:
     assert opts_24["arm"] == "strategic"
     assert opts_24["horizon"] == 6
     assert opts_24["starter_xmins_floor"] == 65.0
+    assert opts_24["xmins_ramp_width"] == 30.0
     assert opts_24["def_stack_cap"] == 2
     assert "ft_value_list" in opts_24
     assert set(opts_24["ft_value_list"].keys()) == {"2", "3", "4", "5"}

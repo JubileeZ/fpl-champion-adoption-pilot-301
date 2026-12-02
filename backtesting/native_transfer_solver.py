@@ -15,6 +15,11 @@ from backtesting.replay_state import Decision, Lineup, Player, ReplayState, stat
 from backtesting.season_rules import Chip, chip_window, get_rules, next_free_transfers, selling_price, validate_chip_calendar
 from models.scoring_matrix import Position
 from solver.scenarios import DEFAULT_STRATEGIC_SPARE_FT_HOLD_WEIGHT
+from solver.xmins_risk import (
+    DEFAULT_XMINS_RAMP_WIDTH,
+    bench_cover_contribution,
+    outfield_starter_risk_penalty,
+)
 
 if TYPE_CHECKING:
     from backtesting.rolling_replay import SolverCertificate
@@ -52,30 +57,43 @@ def _forecast_universe(state: ReplayState, horizon: int, forecasts: pd.DataFrame
     return players, points, minutes
 
 
+def _risk_params(options: dict[str, Any]) -> tuple[float, float, float, float, int, float]:
+    floor = float(options["starter_xmins_floor"])
+    floor_pen = abs(float(options["starter_xmins_penalty"]))
+    bcover_xmins = float(options["bench_cover_xmins"])
+    bcover_pen = abs(float(options["bench_cover_penalty"]))
+    bcover_min = int(options["bench_cover_min"])
+    raw_ramp = options.get("xmins_ramp_width")
+    ramp_width = DEFAULT_XMINS_RAMP_WIDTH if raw_ramp is None else max(0.0, float(raw_ramp))
+    return floor, floor_pen, bcover_xmins, bcover_pen, bcover_min, ramp_width
+
+
 def _dominates_unowned(
     a: int,
     b: int,
     players: dict[int, Player],
     xp: dict[tuple[int, int], float],
-    xmins: dict[tuple[int, int], float],
+    outfield_penalty: dict[tuple[int, int], float],
+    bcover_contrib: dict[tuple[int, int], float],
     weeks: list[int],
-    floor: float,
-    bcover: float,
+    *,
+    check_floor: bool = True,
+    check_bcover: bool = True,
 ) -> bool:
     """Return True if unowned eligible player `a` strictly or tie-break dominates `b` across all horizon weeks."""
     if players[a].market > players[b].market:
         return False
     if any(xp[a, gw] < xp[b, gw] for gw in weeks):
         return False
-    if any((xmins[a, gw] >= floor) < (xmins[b, gw] >= floor) for gw in weeks):
+    if check_floor and any(outfield_penalty[a, gw] > outfield_penalty[b, gw] for gw in weeks):
         return False
-    if any((xmins[a, gw] >= bcover) < (xmins[b, gw] >= bcover) for gw in weeks):
+    if check_bcover and any(bcover_contrib[a, gw] < bcover_contrib[b, gw] for gw in weeks):
         return False
     identical = (
         players[a].market == players[b].market
         and all(xp[a, gw] == xp[b, gw] for gw in weeks)
-        and all((xmins[a, gw] >= floor) == (xmins[b, gw] >= floor) for gw in weeks)
-        and all((xmins[a, gw] >= bcover) == (xmins[b, gw] >= bcover) for gw in weeks)
+        and (not check_floor or all(outfield_penalty[a, gw] == outfield_penalty[b, gw] for gw in weeks))
+        and (not check_bcover or all(bcover_contrib[a, gw] == bcover_contrib[b, gw] for gw in weeks))
     )
     return (not identical) or (a < b)
 
@@ -90,8 +108,37 @@ def _exact_undominated_ids(
 ) -> list[int]:
     """Prune unowned purchase-ineligible and same-(pos, club) k-dominated candidates with 0% loss."""
     k_by_pos: dict[Position, int] = {"GK": 2, "D": 3, "M": 3, "F": 3}
-    floor = float(options["starter_xmins_floor"])
-    bcover = float(options["bench_cover_xmins"])
+    floor, floor_pen, bcover_xmins, bcover_pen, bcover_min, ramp_width = _risk_params(options)
+    check_floor = floor_pen > 0.0
+    check_bcover = bcover_pen > 0.0 and bcover_min > 0
+    outfield_penalty = (
+        {
+            (p, gw): outfield_starter_risk_penalty(
+                xmins[p, gw],
+                floor=floor,
+                penalty=floor_pen,
+                ramp_width=ramp_width,
+                is_outfield=pl.position != "GK",
+            )
+            for p, pl in players.items()
+            for gw in weeks
+        }
+        if check_floor
+        else {}
+    )
+    bcover_contrib = (
+        {
+            (p, gw): bench_cover_contribution(
+                xmins[p, gw],
+                bench_cover_xmins=bcover_xmins,
+                ramp_width=ramp_width,
+            )
+            for p in players
+            for gw in weeks
+        }
+        if check_bcover
+        else {}
+    )
     owned_set = {p.player_id for p in state.squad}
     by_pc: dict[tuple[Position, int], list[int]] = {}
     for p, pl in players.items():
@@ -106,7 +153,25 @@ def _exact_undominated_ids(
                 continue
             if not players[p].purchase_eligible:
                 continue
-            if sum(1 for a in elig if a != p and _dominates_unowned(a, p, players, xp, xmins, weeks, floor, bcover)) < k:
+            if (
+                sum(
+                    1
+                    for a in elig
+                    if a != p
+                    and _dominates_unowned(
+                        a,
+                        p,
+                        players,
+                        xp,
+                        outfield_penalty,
+                        bcover_contrib,
+                        weeks,
+                        check_floor=check_floor,
+                        check_bcover=check_bcover,
+                    )
+                )
+                < k
+            ):
                 kept.append(p)
     return sorted(kept)
 
@@ -139,9 +204,16 @@ def _seed_candidate_ids(
 ) -> list[int]:
     """Select deterministic compact warm-start pool covering owned squad, cheapest nailed enablers, and top EV."""
     owned_set = {p.player_id for p in state.squad}
-    floor = float(options["starter_xmins_floor"])
+    _, _, bcover_xmins, _, _, ramp_width = _risk_params(options)
     tot_ev = {p: sum(xp[p, gw] for gw in weeks) for p in ids}
-    nailed_cnt = {p: sum(1 for gw in weeks if xmins[p, gw] >= floor) for p in ids}
+    nailed_cnt = {
+        p: sum(
+            1
+            for gw in weeks
+            if bench_cover_contribution(xmins[p, gw], bench_cover_xmins=bcover_xmins, ramp_width=ramp_width) >= 1.0 - 1e-9
+        )
+        for p in ids
+    }
     all_nailed = sorted(
         (p for p in ids if nailed_cnt[p] == len(weeks)),
         key=lambda p: (players[p].market, -tot_ev[p], p),
@@ -247,6 +319,7 @@ def _build_native_milp(
         else {}
     )
     hit_lim = int(options["weekly_hit_limit"])
+    floor, floor_pen, bcover_xmins, bcover_pen, bcover_min, ramp_width = _risk_params(options)
     cum_nonfree_buys: list[Any] = []
     max_ft = state.free_transfers
     block_cap = state.free_transfers
@@ -364,12 +437,38 @@ def _build_native_milp(
         paid = total((0 if free else max(n - f, 0)) * v for (f, n), v in jvars.items())
         ft_use = total(n * v for (_, n), v in jvars.items()) if not free else 0
         scoring_lineup = {p: active[p] if chip == "bench_boost" else start[p, gw] for p in ids}
-        floor_penalty = abs(float(options["starter_xmins_penalty"])) * total(
-            scoring_lineup[p] for p in outfield if xmins[p, gw] < float(options["starter_xmins_floor"])
+        floor_penalty = total(
+            coeff * scoring_lineup[p]
+            for p in outfield
+            if (
+                coeff := outfield_starter_risk_penalty(
+                    xmins[p, gw],
+                    floor=floor,
+                    penalty=floor_pen,
+                    ramp_width=ramp_width,
+                    is_outfield=True,
+                )
+            )
+            > 0.0
         )
         cover = model.addVariable(lb=0)
         cover_vars[gw] = cover
-        model.addConstr(cover + total(active[p] for p in ids if xmins[p, gw] >= float(options["bench_cover_xmins"])) >= int(options["bench_cover_min"]))
+        model.addConstr(
+            cover
+            + total(
+                coeff * active[p]
+                for p in ids
+                if (
+                    coeff := bench_cover_contribution(
+                        xmins[p, gw],
+                        bench_cover_xmins=bcover_xmins,
+                        ramp_width=ramp_width,
+                    )
+                )
+                > 0.0
+            )
+            >= bcover_min
+        )
         stack: list[Any] = []
         for club in clubs:
             slack = model.addVariable(lb=0)
@@ -403,7 +502,7 @@ def _build_native_milp(
                 )
             )
         objective = score - float(options["hit_hurdle"]) * paid - float(options["ft_use_penalty"]) * ft_use
-        objective += ft_gain + 0.008 * bank[gw] - floor_penalty - abs(float(options["bench_cover_penalty"])) * cover
+        objective += ft_gain + 0.008 * bank[gw] - floor_penalty - bcover_pen * cover
         objective -= abs(float(options["def_stack_penalty"])) * total(stack) + gk_cost
         week_objectives.append(float(options["decay_base"]) ** (gw - state.deadline) * objective)
 

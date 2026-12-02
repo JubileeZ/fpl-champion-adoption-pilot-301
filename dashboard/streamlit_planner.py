@@ -345,6 +345,7 @@ _STRAT_WIDGET_KEYS = (
     "strat-hit-friction",
     "strat-starter-floor",
     "strat-starter-pen",
+    "strat-xmins-ramp-width",
     "strat-bench-min",
     "strat-bench-xmins",
     "strat-bench-pen",
@@ -434,10 +435,21 @@ def strategic_options_panel(planner: Planner, store: PlanStore | None = None) ->
             step=0.5,
             key="strat-gk-friction",
         )
+        col10, _, _ = st.columns(3)
+        new_ramp_width = col10.number_input(
+            "xMins risk ramp width (m)",
+            min_value=0.0,
+            max_value=90.0,
+            value=float(strat.get("xmins_ramp_width", 30.0)),
+            step=5.0,
+            key="strat-xmins-ramp-width",
+            help="Linear ramp width below floor (default 30m = [35m, 65m]; 0m = legacy binary step).",
+        )
         updated_strat = {
             "hit_friction": float(new_hit_friction),
             "starter_xmins_floor": float(new_starter_floor),
             "starter_xmins_penalty": float(new_starter_pen),
+            "xmins_ramp_width": float(new_ramp_width),
             "bench_cover_min": int(new_bench_min),
             "bench_cover_xmins": float(new_bench_xmins),
             "bench_cover_penalty": float(new_bench_pen),

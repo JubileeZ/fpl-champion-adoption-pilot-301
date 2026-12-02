@@ -147,6 +147,8 @@ SUPPORTED_DYNAMIC_OVERRIDES = frozenset({
     "verbose",
     "weekly_hit_limit",
     "xmin_lb",
+    "xmins_ramp_width",
+    "strategic_xmins_ramp_width",
 })
 BOOLEAN_DYNAMIC_OVERRIDES = frozenset({
     "delete_tmp",
@@ -657,6 +659,15 @@ def main() -> None:
         type=float,
         default=None,
         help="Strategic variance control: objective penalty per starter below floor (default: 10.0)",
+    )
+    parser.add_argument(
+        "--xmins-ramp-width",
+        "--xmins_ramp_width",
+        "--strategic-xmins-ramp-width",
+        dest="xmins_ramp_width",
+        type=float,
+        default=None,
+        help="Strategic variance control: linear xMins risk ramp width below floor (default: 30.0 = [35m, 65m]; 0 = legacy binary step)",
     )
     parser.add_argument(
         "--bench-cover-min",

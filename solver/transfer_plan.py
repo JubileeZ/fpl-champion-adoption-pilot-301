@@ -168,18 +168,41 @@ def format_strategic_audit_lines(audit: Mapping[str, Any] | None) -> list[str]:
         lines.append(f"• Free Transfer Values: {sched_str}")
 
     sub_floor = audit.get("sub_floor_starters") or []
+    floor_val = float(params.get("starter_xmins_floor", 65.0))
+    ramp_w = float(params.get("xmins_ramp_width", 0.0) or 0.0)
     if sub_floor:
-        details = ", ".join(f"GW{e.get('gw')} {e.get('name', 'Player')} ({e.get('xmins', 0):.0f}m)" for e in sub_floor)
+        details = ", ".join(
+            f"GW{e.get('gw')} {e.get('name', 'Player')} ({e.get('xmins', 0):.0f}m"
+            + (f", -{float(e['penalty']):.2f} pts" if e.get("penalty") is not None else "")
+            + ")"
+            for e in sub_floor
+        )
         lines.append(f"• Starter xMins Floor: Sub-floor starters incurred ({details})")
+    elif ramp_w > 0.0:
+        lines.append(
+            f"• Starter xMins Floor: Passed (all starters ≥ {floor_val:.0f}m; "
+            f"[{max(0.0, floor_val - ramp_w):.0f}m, {floor_val:.0f}m] ramp)"
+        )
     else:
-        lines.append(f"• Starter xMins Floor: Passed (all starters ≥ {params.get('starter_xmins_floor', 65.0):.0f}m)")
+        lines.append(f"• Starter xMins Floor: Passed (all starters ≥ {floor_val:.0f}m)")
 
     bench_short = audit.get("bench_cover_shortfalls") or []
+    bcover_xmins = float(params.get("bench_cover_xmins", 65.0))
     if bench_short:
-        details = ", ".join(f"GW{e.get('gw')} ({e.get('nailed_count', 0)}/{e.get('target', 12)})" for e in bench_short)
+        details = ", ".join(
+            f"GW{e.get('gw')} ({e.get('nailed_count', 0)}/{e.get('target', 12)}"
+            + (f", eff {float(e['effective_cover']):.2f}/{e.get('target', 12)}" if e.get("effective_cover") is not None else "")
+            + ")"
+            for e in bench_short
+        )
         lines.append(f"• First-Bench Cover: Shortfall incurred ({details})")
+    elif ramp_w > 0.0:
+        lines.append(
+            f"• First-Bench Cover: Met (≥{params.get('bench_cover_min', 12)} effective cover on "
+            f"[{max(0.0, bcover_xmins - ramp_w):.0f}m, {bcover_xmins:.0f}m] ramp)"
+        )
     else:
-        lines.append(f"• First-Bench Cover: Met (≥{params.get('bench_cover_min', 12)} players projected ≥{params.get('bench_cover_xmins', 65.0):.0f}m)")
+        lines.append(f"• First-Bench Cover: Met (≥{params.get('bench_cover_min', 12)} players projected ≥{bcover_xmins:.0f}m)")
 
     def_stacks = audit.get("def_stack_breaches") or []
     if def_stacks:

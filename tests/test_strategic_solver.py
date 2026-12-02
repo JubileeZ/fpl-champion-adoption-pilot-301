@@ -75,6 +75,25 @@ def test_format_strategic_audit_lines_clean_and_slacked() -> None:
     assert "GW6 Club 1 (3>2)" in joined
     assert "GW6 GK 1" in joined
 
+    # 3. Ramped audit preserves legacy substrings while surfacing ramped penalty, effective_cover, and ramp window
+    ramped_clean = {
+        **clean_audit,
+        "parameters": {**clean_audit["parameters"], "xmins_ramp_width": 30.0},
+    }
+    ramped_clean_joined = "\n".join(format_strategic_audit_lines(ramped_clean))
+    assert "Starter xMins Floor: Passed" in ramped_clean_joined
+    assert "[35m, 65m]" in ramped_clean_joined
+
+    ramped_slacked = {
+        **slacked_audit,
+        "parameters": {**slacked_audit["parameters"], "xmins_ramp_width": 30.0},
+        "sub_floor_starters": [{"gw": 6, "name": "Player 7", "xmins": 50.0, "penalty": 5.0}],
+        "bench_cover_shortfalls": [{"gw": 6, "nailed_count": 10, "effective_cover": 11.33, "target": 12}],
+    }
+    ramped_slacked_joined = "\n".join(format_strategic_audit_lines(ramped_slacked))
+    assert "GW6 Player 7 (50m, -5.00 pts)" in ramped_slacked_joined
+    assert "GW6 (10/12, eff 11.33/12)" in ramped_slacked_joined
+
 
 def test_real_milp_strategic_audit_generated(tmp_path: Path) -> None:
     data = dataset()
@@ -198,6 +217,7 @@ def test_solve_cli_arm_flags(capsys: pytest.CaptureFixture[str]) -> None:
                  "--def-stack-cap", "1",
                  "--bench-cover-penalty", "2.0",
                  "--def-stack-penalty", "1.8",
+                 "--xmins-ramp-width", "0.0",
                  "--horizon", "5",
                  "--target_gw", "6",
              ],
@@ -209,6 +229,22 @@ def test_solve_cli_arm_flags(capsys: pytest.CaptureFixture[str]) -> None:
         assert opts["strategic_options"]["def_stack_cap"] == 1
         assert opts["strategic_options"]["bench_cover_penalty"] == 2.0
         assert opts["strategic_options"]["def_stack_penalty"] == 1.8
+        assert opts["strategic_options"]["xmins_ramp_width"] == 0.0
+
+    with patch("commands.solve.load_settings", return_value={"datasource": "linear_baseline", "horizon": 5}), \
+         patch("commands.solve.execute_transfer_plan", return_value=plan) as mock_exec, \
+         patch(
+             "sys.argv",
+             [
+                 "commands.solve",
+                 "--strategic-xmins-ramp-width", "15.0",
+                 "--horizon", "5",
+                 "--target_gw", "6",
+             ],
+         ):
+        main()
+        opts = mock_exec.call_args.args[0]
+        assert opts["strategic_options"]["xmins_ramp_width"] == 15.0
 
     with patch("commands.solve.load_settings", return_value={"datasource": "linear_baseline", "horizon": 5}), \
          patch("commands.solve.execute_transfer_plan", return_value=plan) as mock_exec, \
@@ -409,14 +445,17 @@ def test_planner_update_and_reset_strategic_options_invalidates_recommendations(
     assert planner.recommendation_valid() is True
     assert planner.week(6)["needs_recalculation"] is False
 
-    planner.update_strategic_options({"hit_friction": 3.2, "def_stack_cap": 1})
+    assert planner.state["strategic_options"]["xmins_ramp_width"] == 30.0
+    planner.update_strategic_options({"hit_friction": 3.2, "def_stack_cap": 1, "xmins_ramp_width": 0.0})
     assert planner.state["strategic_options"]["hit_friction"] == 3.2
     assert planner.state["strategic_options"]["def_stack_cap"] == 1
+    assert planner.state["strategic_options"]["xmins_ramp_width"] == 0.0
     assert planner.recommendation_valid() is False
     assert planner.week(6)["needs_recalculation"] is True
 
     planner.reset_strategic_options()
     assert planner.state["strategic_options"] == DEFAULT_STRATEGIC_OPTIONS
+    assert planner.state["strategic_options"]["xmins_ramp_width"] == 30.0
     assert planner.recommendation_valid() is True
     assert planner.week(6)["needs_recalculation"] is False
 
@@ -900,4 +939,107 @@ def test_multi_set_free_hit_across_gw19_and_gw20(tmp_path: Path) -> None:
     )
     assert resolved["bb"] == 1
     assert resolved["fh"] == 2
+
+
+def test_live_milp_capped_xmins_risk_ramp_and_binary_fallback(tmp_path: Path) -> None:
+    from solver.solver import _is_strategic_solver_options
+
+    assert _is_strategic_solver_options({"xmins_ramp_width": 30.0}) is True
+
+    data = dataset()
+    planner = Planner(data)
+    planner.change_horizon(6, 6)
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    players = [{"id": row["id"], "position_id": row["pos_id"], "now_cost": 50} for row in data["players"]]
+    pd.DataFrame(players).to_parquet(processed / "players.parquet")
+    paths = PlannerPaths(tmp_path / "dataset.json", processed, tmp_path / "storage")
+    base_options = solver_options(planner, paths)
+
+    # Interior xMins on starters & bench (with num_transfers=0):
+    # - DEFs 5..7 (3 required starters): 50m (ramp penalty = 5.0, cover = 0.5)
+    # - MIDs 8..12 (5 starters): 60m (ramp penalty = 5/3 = 1.67, cover = 5/6 = 0.8333)
+    # - GK 1..2, DEFs 3..4, FWDs 13..15: 90m (penalty = 0.0, cover = 1.0)
+    # Make 5..12 high xP (20.0) and 3,4,13..15 low xP (2.0) so 5..12 always start in both ramp & binary.
+    proj_rows = []
+    for row in data["players"]:
+        pid = int(row["id"])
+        pts = 20.0 if 5 <= pid <= 12 or pid == 1 else 2.0
+        if pid in (5, 6, 7):
+            xmins = 50.0
+        elif 8 <= pid <= 12:
+            xmins = 60.0
+        else:
+            xmins = 90.0
+        proj_rows.append(
+            {
+                "ID": pid,
+                "Name": row["name"],
+                "Pos": row["pos"],
+                "Price": row["price"],
+                "Team": f"Club{row['team_id']}",
+                "6_Pts": pts,
+                "6_xMins": xmins,
+            }
+        )
+    projection_path = tmp_path / "projections_ramp.csv"
+    pd.DataFrame(proj_rows).to_csv(projection_path, index=False)
+
+    bootstrap: dict[str, Any] = {
+        "elements": [
+            {
+                "id": row["id"],
+                "web_name": row["name"],
+                "team": row["team_id"],
+                "element_type": row["pos_id"],
+                "now_cost": 50,
+            }
+            for row in data["players"]
+        ],
+        "teams": [{"id": club, "name": f"Club{club}", "short_name": f"C{club}"} for club in range(5)],
+        "events": [{"id": 6, "is_next": True, "finished": False}],
+        "element_types": [
+            {"id": pos, "singular_name_short": label, "squad_min_play": low, "squad_max_play": high, "squad_select": count}
+            for pos, label, low, high, count in [(1, "GKP", 1, 1, 2), (2, "DEF", 3, 5, 5), (3, "MID", 2, 5, 5), (4, "FWD", 1, 3, 3)]
+        ],
+    }
+    base_options.update(
+        fpl_bootstrap=bootstrap,
+        fpl_fixtures=[],
+        projections_path=str(projection_path),
+        override_next_gw=6,
+        xmin_lb=0,
+        keep_top_ev_percent=100,
+        secs=5,
+        verbose=False,
+        num_transfers=0,
+    )
+    my_data = build_my_data_from_parent_state(base_options["parent_state"], processed)
+
+    # 1. Default [35m, 65m] ramp (xmins_ramp_width=30.0)
+    ramp_opts = apply_scenario_arm(base_options, ARM_STRATEGIC)
+    ramp_sol = solve_multi_period_fpl(prep_data(my_data, ramp_opts), ramp_opts)[0]
+    audit = ramp_sol["strategic_audit"]
+    assert audit["parameters"]["xmins_ramp_width"] == 30.0
+    pen_by_id = {e["player_id"]: e["penalty"] for e in audit["sub_floor_starters"]}
+    assert pen_by_id[5] == pytest.approx(5.0, abs=1e-2)
+    assert pen_by_id[8] == pytest.approx(10.0 / 6.0, abs=1e-2)
+    # 7 nailed (1..4, 13..15) + 3*(0.5) + 5*(5/6) = 7 + 1.5 + 4.1667 = 12.6667 >= 12 -> 0 bench cover shortfall!
+    assert audit["bench_cover_shortfalls"] == []
+    assert audit["weeks"][6]["bench_cover_nailed"] == 7
+    assert audit["weeks"][6]["bench_cover_effective"] == pytest.approx(7 + 1.5 + 25.0 / 6.0, abs=1e-2)
+
+    # 2. Legacy binary step (xmins_ramp_width=0.0)
+    bin_opts = apply_scenario_arm(base_options, ARM_STRATEGIC, strategic_options={"xmins_ramp_width": 0.0})
+    bin_sol = solve_multi_period_fpl(prep_data(my_data, bin_opts), bin_opts)[0]
+    bin_audit = bin_sol["strategic_audit"]
+    assert bin_audit["parameters"]["xmins_ramp_width"] == 0.0
+    bin_pen_by_id = {e["player_id"]: e["penalty"] for e in bin_audit["sub_floor_starters"]}
+    assert bin_pen_by_id[5] == pytest.approx(10.0, abs=1e-2)
+    assert bin_pen_by_id[8] == pytest.approx(10.0, abs=1e-2)
+    # Binary: 7 nailed -> shortfall = 5 -> penalty 7.5
+    assert len(bin_audit["bench_cover_shortfalls"]) == 1
+    assert bin_audit["bench_cover_shortfalls"][0]["nailed_count"] == 7
+    assert bin_audit["bench_cover_shortfalls"][0]["effective_cover"] == pytest.approx(7.0, abs=1e-2)
+    assert bin_audit["bench_cover_shortfalls"][0]["penalty"] == pytest.approx(7.5, abs=1e-2)
 
