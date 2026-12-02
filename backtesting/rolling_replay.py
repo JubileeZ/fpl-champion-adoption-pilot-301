@@ -474,10 +474,30 @@ def validate_solver_certificate_consistency(cert: SolverCertificate) -> None:
         raise UncertifiedSolveError("Solver certificate relative gap contradicts objective bounds")
 
 
-def _checkpoint_hash(rec: ReplayDeadlineRecord) -> str:
+def checkpoint_hash(rec: ReplayDeadlineRecord) -> str:
+    """Compute canonical SHA-256 checkpoint digest for a ``ReplayDeadlineRecord``."""
     data = record_to_dict(rec)
     data.pop("checkpoint_id")
     return _content_hash(data)
+
+
+_checkpoint_hash = checkpoint_hash
+
+
+def content_hash(value: Any) -> str:
+    """Compute canonical SHA-256 digest of a JSON-serializable object."""
+    return _content_hash(value)
+
+
+def write_record_atomic(cp_file: Path, rec: ReplayDeadlineRecord) -> None:
+    """Persist ``ReplayDeadlineRecord`` atomically via temp file + fsync + replace."""
+    cp_file.parent.mkdir(parents=True, exist_ok=True)
+    stage = cp_file.with_suffix(".tmp")
+    with stage.open("w", encoding="utf-8") as stream:
+        json.dump(record_to_dict(rec), stream, indent=2, sort_keys=True, allow_nan=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(stage, cp_file)
 
 
 def verify_replay_record(rec: ReplayDeadlineRecord, pre_state: ReplayState, *, model_name: str | None = None,
@@ -960,12 +980,7 @@ def run_rolling_replay(
         rec = replace(rec, checkpoint_id=_checkpoint_hash(rec))
 
         if cp_file is not None:
-            stage = cp_file.with_suffix(".tmp")
-            with stage.open("w", encoding="utf-8") as stream:
-                json.dump(record_to_dict(rec), stream, indent=2, sort_keys=True, allow_nan=False)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(stage, cp_file)
+            write_record_atomic(cp_file, rec)
 
         records.append(rec)
         parent_cp_id = rec.checkpoint_id

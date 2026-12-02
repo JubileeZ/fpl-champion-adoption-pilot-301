@@ -25,6 +25,8 @@ from run_s1_replay import (
     SEASON as DEV_SEASON,
     champion_factory,
     core_closure_hash,
+    execute_guardrail_k3,
+    execute_paired_common_state,
     execute_replay,
     model_version_hash,
     protocol_data_files,
@@ -210,16 +212,25 @@ def _verified_selection(path: Path) -> FrozenSelection:
         ):
             raise ValueError(f"Invalid Dev gate result for {row['model']}")
 
-    qualifies = [
-        row
-        for row in results
-        if row["delta_net"] > 0
-        and row["projection_guards_ok"]
-        and row["segment_guards_ok"]
-    ]
-    if not qualifies:
-        raise ValueError("No S-1 grid variant passed the Dev gate")
-    chosen = min(qualifies, key=lambda row: (-row["delta_net"], row["model"]))
+    if any("s1_dev_gate_status" in row for row in results):
+        qualifies = [row for row in results if row.get("s1_dev_gate_status") == "finalist_eligible"]
+        if not qualifies:
+            raise ValueError("No S-1 grid variant passed the ADR 0074 S-1 Dev gate")
+        chosen = min(
+            qualifies,
+            key=lambda row: (-float(row.get("delta_blend50", row["delta_net"])), -float(row["delta_net"]), row["model"]),
+        )
+    else:
+        qualifies = [
+            row
+            for row in results
+            if row["delta_net"] > 0
+            and row["projection_guards_ok"]
+            and row["segment_guards_ok"]
+        ]
+        if not qualifies:
+            raise ValueError("No S-1 grid variant passed the Dev gate")
+        chosen = min(qualifies, key=lambda row: (-row["delta_net"], row["model"]))
     if any(
         pin[key] != chosen[key]
         for key in (
@@ -389,7 +400,20 @@ def main() -> None:
         help="Optional compatibility check for the canonical lane folder",
     )
     parser.add_argument("--arm", choices=("champion", "candidate"), required=True)
+    parser.add_argument(
+        "--mode",
+        choices=("rolling", "paired", "guardrail-k3"),
+        default="rolling",
+        help="Execution mode under S-2 single-look reservation.",
+    )
+    parser.add_argument(
+        "--champion-dir",
+        type=Path,
+        help="Reserved S-2 Champion rolling replay directory providing causal pre_states for --mode paired.",
+    )
     args = parser.parse_args()
+    if args.mode == "paired" and args.champion_dir is None:
+        parser.error("--mode paired requires --champion-dir")
     selection = _verified_selection(args.pin)
     directory = selection.attempt_dir
     if args.work is not None and args.work.resolve() != directory:
@@ -417,18 +441,51 @@ def main() -> None:
         model = selection.arms[args.arm]
         if directories[args.arm].parent.parent != work:
             raise ValueError("Replay arm does not match its reservation")
-        execute_replay(
-            model.name,
-            model.factory,
-            model.source_digest,
-            work,
-            SEASON,
-            manifest,
-            seed,
-            38,
-            model.version,
-            protocol,
-        )
+        if args.mode == "paired":
+            champ_dir = args.champion_dir.resolve()
+            if champ_dir != directories["champion"]:
+                raise ValueError("S-2 paired pre_states must come from reserved S-2 Champion replay")
+            execute_paired_common_state(
+                model.name,
+                model.factory,
+                model.source_digest,
+                work,
+                SEASON,
+                manifest,
+                seed,
+                champ_dir,
+                38,
+                model.version,
+                protocol,
+                purpose="historical_filter",
+            )
+        elif args.mode == "guardrail-k3":
+            execute_guardrail_k3(
+                model.name,
+                model.factory,
+                model.source_digest,
+                work,
+                SEASON,
+                manifest,
+                seed,
+                38,
+                model.version,
+                protocol,
+                purpose="historical_filter",
+            )
+        else:
+            execute_replay(
+                model.name,
+                model.factory,
+                model.source_digest,
+                work,
+                SEASON,
+                manifest,
+                seed,
+                38,
+                model.version,
+                protocol,
+            )
 
 
 if __name__ == "__main__":

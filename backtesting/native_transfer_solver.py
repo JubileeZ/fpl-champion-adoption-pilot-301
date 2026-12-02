@@ -627,6 +627,33 @@ def extract_native_solution(
     gks = [p for p in ids if players[p].position == "GK"]
     outfield = [p for p in ids if players[p].position != "GK"]
     owned_ids = {p.player_id for p in state.squad}
+    def _lineup_for_gw(gw: int) -> dict[str, Any]:
+        starters_gw = _selected(hvars["start"], gw)
+        captain_gw = _selected(hvars["captain"], gw)[0]
+        vice_gw = _selected(hvars["vice"], gw)[0]
+        if (gks[0], gw) in hvars["bench0"]:
+            bench0_gk = next(p for p in gks if _val(hvars["bench0"][p, gw]) > 0.5)
+            bench_slots = tuple(
+                next(p for p in outfield if _val(hvars["bench_out"][p, gw, slot]) > 0.5)
+                for slot in (1, 2, 3)
+            )
+            bench_gw: tuple[int, ...] = (bench0_gk, *bench_slots)
+        else:
+            starter_set = set(starters_gw)
+            active_gw = tuple(
+                p for p in ids
+                if (_val(hvars["old"][p, gw]) if p in owned_ids else 0.0) + _val(hvars["new"][p, gw]) > 0.5
+            )
+            bench_gks = tuple(p for p in active_gw if p not in starter_set and players[p].position == "GK")
+            bench_out = tuple(p for p in active_gw if p not in starter_set and players[p].position != "GK")
+            bench_gw = (*bench_gks, *bench_out)
+        return {
+            "starters": starters_gw,
+            "bench": bench_gw,
+            "captain": captain_gw,
+            "vice": vice_gw,
+        }
+
     ft_states = list(range(rules.free_transfer_cap + 1))
     plans: list[dict[str, Any]] = []
     for gw in weeks:
@@ -644,14 +671,12 @@ def extract_native_solution(
                 "free_transfers": next(f for f in ft_states if _val(hvars["ft"][gw, f]) > 0.5),
                 "post_free_transfers": next(f for f in ft_states if _val(hvars["ft"][gw + 1, f]) > 0.5),
                 "chip": chip_by_gw.get(gw),
+                "lineup": _lineup_for_gw(gw),
             }
         )
     first = weeks[0]
-    starters = _selected(hvars["start"], first)
-    bench0_gk = next(p for p in gks if _val(hvars["bench0"][p, first]) > 0.5)
-    bench_slots = tuple(next(p for p in outfield if _val(hvars["bench_out"][p, first, slot]) > 0.5) for slot in (1, 2, 3))
-    bench_order = (bench0_gk, *bench_slots)
-    lineup = Lineup(starters, bench_order, _selected(hvars["captain"], first)[0], _selected(hvars["vice"], first)[0])
+    first_lineup = plans[0]["lineup"]
+    lineup = Lineup(first_lineup["starters"], first_lineup["bench"], first_lineup["captain"], first_lineup["vice"])
     decision = Decision(
         tuple(zip(plans[0]["transfers_out"], (players[p] for p in plans[0]["transfers_in"]), strict=True)),
         lineup, state_hash(state), state.deadline, chip_by_gw.get(first),

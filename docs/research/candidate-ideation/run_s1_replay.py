@@ -16,9 +16,17 @@ import numpy as np
 import pandas as pd
 
 from backtesting.ownership_anchor import UniverseSchema, solve_ownership_anchor
+from backtesting.paired_decision_eval import (
+    assert_historical_eval_season,
+    solve_common_state_deadlines,
+    validate_certified_record,
+)
+from backtesting.historical_qualification import get_guardrail_calendars
 from backtesting.rolling_replay import (
     DEFAULT_CERTIFIED_TIME_LIMIT_SECONDS,
     QualityPolicy,
+    ReplayDeadlineRecord,
+    record_from_dict,
     run_rolling_replay,
 )
 from backtesting.season_rules import Chip
@@ -330,27 +338,251 @@ def main() -> None:
     parser.add_argument("--variant")
     parser.add_argument("--reviewed-sha256")
     parser.add_argument("--through", type=int, choices=range(1, 39), default=38)
+    parser.add_argument(
+        "--mode",
+        choices=("rolling", "paired", "guardrail-k3"),
+        default="rolling",
+        help="Execution mode: rolling (default/bank), paired (1-GW common-state), or guardrail-k3.",
+    )
+    parser.add_argument(
+        "--champion-dir",
+        type=Path,
+        help="Verified Champion rolling replay directory providing causal pre_states for --mode paired.",
+    )
     args = parser.parse_args()
     if (args.prototype is None and (args.variant or args.reviewed_sha256)) or (
         args.prototype is not None and not (args.variant and args.reviewed_sha256)
     ):
         parser.error("Use --prototype, --variant and --reviewed-sha256 together")
+    if args.mode == "paired" and args.champion_dir is None:
+        parser.error("--mode paired requires --champion-dir")
 
     name, factory, source_digest = _factory(args)
     work = args.work.resolve()
     manifest, seed = stage_s1_inputs(work)
-    execute_replay(
-        name,
-        factory,
-        source_digest,
-        work,
-        SEASON,
-        manifest,
-        seed,
-        args.through,
-        model_version_hash(name, source_digest),
-        s1_protocol_hash(seed),
+    model_hash = model_version_hash(name, source_digest)
+    protocol = s1_protocol_hash(seed)
+    if args.mode == "paired":
+        execute_paired_common_state(
+            name,
+            factory,
+            source_digest,
+            work,
+            SEASON,
+            manifest,
+            seed,
+            args.champion_dir.resolve(),
+            args.through,
+            model_hash,
+            protocol,
+        )
+    elif args.mode == "guardrail-k3":
+        execute_guardrail_k3(
+            name,
+            factory,
+            source_digest,
+            work,
+            SEASON,
+            manifest,
+            seed,
+            args.through,
+            model_hash,
+            protocol,
+        )
+    else:
+        execute_replay(
+            name,
+            factory,
+            source_digest,
+            work,
+            SEASON,
+            manifest,
+            seed,
+            args.through,
+            model_hash,
+            protocol,
+        )
+
+
+def _load_champion_pre_states(
+    champion_dir: Path,
+    through: int,
+    *,
+    expected_protocol: str | None = None,
+) -> tuple[str, dict[int, Any], tuple[tuple[int, Chip], ...]]:
+    scores = pd.read_csv(champion_dir / "scores.csv")
+    if len(scores) < through:
+        raise ValueError(f"Champion replay has {len(scores)} deadlines, need {through}")
+    if expected_protocol is not None and str(scores.at[0, "protocol_hash"]) != expected_protocol:
+        raise ValueError("Champion replay protocol_hash differs from current S-1/S-2 protocol")
+    pre_states: dict[int, Any] = {}
+    calendar_rows: list[tuple[int, Chip]] = []
+    for gw in range(1, through + 1):
+        matches = list(champion_dir.glob(f"checkpoint_gw_{gw}_*.json"))
+        if len(matches) != 1:
+            raise ValueError(f"Expected single Champion checkpoint at GW{gw} in {champion_dir}")
+        rec = record_from_dict(json.loads(matches[0].read_text(encoding="utf-8")))
+        validate_certified_record(rec)
+        if rec.pre_state is None:
+            raise ValueError(f"Champion checkpoint missing pre_state at GW{gw}")
+        pre_states[gw] = rec.pre_state
+        if rec.decision.chip is not None:
+            calendar_rows.append((gw, rec.decision.chip))
+    return str(scores.at[0, "anchor_id"]), pre_states, tuple(calendar_rows)
+
+
+def execute_paired_common_state(
+    name: str,
+    factory: Callable[[], BaseModel],
+    source_digest: str,
+    work: Path,
+    season: str,
+    manifest: dict[str, Any],
+    seed: Path,
+    champion_dir: Path,
+    through: int,
+    model_digest: str,
+    protocol: str,
+    *,
+    purpose: str | None = None,
+) -> Path:
+    """Solve Candidate on Champion's verified causal pre_state bank (ADR 0074 §2)."""
+    resolved_purpose = assert_historical_eval_season(
+        season,
+        purpose=cast(Any, purpose),
     )
+    if manifest["season"] != season:
+        raise ValueError("Manifest season mismatch for paired common-state replay")
+    deadlines = {origin["gw"]: origin["deadline_utc"] for origin in manifest["origins"]}
+    anchor_id, pre_states, calendar = _load_champion_pre_states(champion_dir, through)
+    out = work / "paired" / f"{name}-gw01-{through:02d}-{model_digest[:8]}-{protocol[:8]}"
+    out.mkdir(parents=True, exist_ok=True)
+    prior_forecasts: list[tuple[int, pd.DataFrame]] = []
+    wide_by_gw = {
+        gw: forecast(
+            work,
+            out,
+            factory,
+            seed,
+            gw,
+            deadlines[gw],
+            season=season,
+            prior_forecasts=prior_forecasts,
+        )
+        for gw in range(1, through + 1)
+    }
+    outcomes_by_gw = {gw: _outcomes_for_gw(season, gw) for gw in range(1, through + 1)}
+    records: dict[int, ReplayDeadlineRecord] = solve_common_state_deadlines(
+        name,
+        season,
+        pre_states,
+        lambda gw, _state: wide_by_gw[gw],
+        outcomes_by_gw,
+        chip_calendar=calendar,
+        horizon=6,
+        last_gw=38,
+        purpose=resolved_purpose,
+        cache_dir=out,
+        model_version_hash=model_digest,
+        protocol_hash=protocol,
+    )
+    rows = [
+        {
+            "season": season,
+            "model": name,
+            "gameweek": gw,
+            "pre_state_hash": rec.pre_state_hash,
+            "net_points": rec.net_points,
+            "gross_points": rec.total_gross_points,
+            "hit_points": rec.hit_penalty,
+            "anchor_id": anchor_id,
+            "checkpoint_id": rec.checkpoint_id,
+            "forecast_hash": rec.forecast_hash,
+            "model_version_hash": model_digest,
+            "protocol_hash": protocol,
+            "source_sha256": source_digest,
+            "projection_sha256": sha256(
+                (out / "projections" / f"gw{gw:02d}.parquet").read_bytes()
+            ).hexdigest(),
+        }
+        for gw, rec in sorted(records.items())
+    ]
+    pd.DataFrame(rows).to_csv(out / "paired_scores.csv", index=False)
+    (out / "paired_meta.json").write_text(
+        json.dumps(
+            {
+                "season": season,
+                "purpose": resolved_purpose,
+                "model": name,
+                "champion_dir": str(champion_dir),
+                "through_gw": through,
+                "anchor_id": anchor_id,
+                "protocol_hash": protocol,
+                "model_version_hash": model_digest,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(json.dumps({"mode": "paired", "model": name, "season": season, "through_gw": through, "paired_dir": str(out)}, sort_keys=True))
+    return out
+
+
+def execute_guardrail_k3(
+    name: str,
+    factory: Callable[[], BaseModel],
+    source_digest: str,
+    work: Path,
+    season: str,
+    manifest: dict[str, Any],
+    seed: Path,
+    through: int,
+    model_digest: str,
+    protocol: str,
+    *,
+    purpose: str | None = None,
+) -> dict[str, Path]:
+    """Execute K=3 predeclared non-GW4-WC rolling guardrail replays (ADR 0074 §4)."""
+    assert_historical_eval_season(season, purpose=cast(Any, purpose))
+    calendars = get_guardrail_calendars(season)
+    out_dirs: dict[str, Path] = {}
+    for cal_name, cal in calendars.items():
+        cal_out = (
+            work
+            / "guardrail_k3"
+            / cal_name
+            / f"{name}-gw01-{through:02d}-{model_digest[:8]}-{protocol[:8]}"
+        )
+        execute_replay(
+            name,
+            factory,
+            source_digest,
+            work,
+            season,
+            manifest,
+            seed,
+            through,
+            model_digest,
+            protocol,
+            chip_calendar=cal,
+            output_dir=cal_out,
+        )
+        out_dirs[cal_name] = cal_out
+    print(
+        json.dumps(
+            {
+                "mode": "guardrail-k3",
+                "model": name,
+                "season": season,
+                "through_gw": through,
+                "calendars": {k: str(v) for k, v in out_dirs.items()},
+            },
+            sort_keys=True,
+        )
+    )
+    return out_dirs
 
 
 def execute_replay(
@@ -364,15 +596,22 @@ def execute_replay(
     through: int,
     model_digest: str,
     protocol: str,
+    *,
+    chip_calendar: tuple[tuple[int, Chip], ...] | None = None,
+    output_dir: Path | None = None,
 ) -> None:
     if season not in {"2025-26", "2024-25"} or manifest["season"] != season:
         raise ValueError(
             "Historical replay is restricted to the Dev and Historical Filter seasons"
         )
     deadlines = {origin["gw"]: origin["deadline_utc"] for origin in manifest["origins"]}
-    calendar = tuple(
-        (row["gameweek"], cast(Chip, row["chip"]))
-        for row in manifest["shared_chip_calendar"]
+    calendar = (
+        chip_calendar
+        if chip_calendar is not None
+        else tuple(
+            (row["gameweek"], cast(Chip, row["chip"]))
+            for row in manifest["shared_chip_calendar"]
+        )
     )
     anchor = solve_ownership_anchor(
         pd.read_parquet(work / "verified_inputs/gw01/market.parquet"),
@@ -381,7 +620,7 @@ def execute_replay(
         anchor_type="opening",
         schema=UniverseSchema(eligibility_col="purchase_eligible"),
     )
-    out = replay_directory(work, name, through, model_digest, protocol)
+    out = output_dir if output_dir is not None else replay_directory(work, name, through, model_digest, protocol)
     prior_forecasts: list[tuple[int, pd.DataFrame]] = []
     trajectory = run_rolling_replay(
         name,

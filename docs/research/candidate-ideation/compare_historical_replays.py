@@ -16,6 +16,18 @@ from backtesting.evidence_statistics import (
     StatisticalProtocolConfig,
     run_stored_score_bootstrap,
 )
+from backtesting.historical_qualification import (
+    evaluate_multi_calendar_guardrail,
+    evaluate_s1_dev_gate,
+    evaluate_s2_filter_gate,
+    evaluate_tiered_projection_guards,
+    guard_applicability_for_season,
+)
+from backtesting.paired_decision_eval import (
+    build_process_and_blend50_maps,
+    evaluate_paired_common_state,
+    validate_certified_record,
+)
 from backtesting.promotion_evidence import (
     GUARD_SEMANTICS,
     _guards_from_rows,
@@ -24,14 +36,16 @@ from backtesting.promotion_evidence import (
     group_projection_gameweeks,
     pair_replay_score,
 )
-from backtesting.replay_state import state_hash
+from backtesting.replay_state import OutcomeBatch, state_hash
 from backtesting.rolling_replay import (
     ReplayDeadlineRecord,
     ReplayTrajectory,
+    record_from_dict,
     validate_solver_certificate_consistency,
+    verify_replay_record,
 )
 from backtesting.walkforward import LEDGER_COMPONENTS, _build_actual_components
-from commands.run_stage_a_and_b import REPO
+from commands.run_stage_a_and_b import REPO, _outcomes_for_gw
 from run_s1_replay import SEASON as DEV_SEASON, champion_factory, s1_protocol_matches
 from run_s2_filter import (
     DAYS,
@@ -137,7 +151,6 @@ def _load_run(
         raise ValueError(f"Exactly one checkpoint per deadline required: {directory}")
     forecasts: list[dict[str, Any]] = []
     records: list[ReplayDeadlineRecord] = []
-    zero = {sem[1]: 0.0 for sem in GUARD_SEMANTICS.values()}
     for row in scores.itertuples(index=False):
         matches = list(directory.glob(f"checkpoint_gw_{row.gameweek}_*.json"))
         if len(matches) != 1:
@@ -170,22 +183,15 @@ def _load_run(
         ):
             raise ValueError(f"Checkpoint/score mismatch: {file}")
         records.append(record)
-        path = directory / "projections" / f"gw{row.gameweek:02d}.parquet"
-        if sha256(path.read_bytes()).hexdigest() != row.projection_sha256:
-            raise ValueError(f"Fixture-grain projection checksum mismatch: {path}")
-        prediction = pd.read_parquet(path)
-        for pid, gw in (
-            prediction[["player_id", "gameweek_id"]]
-            .drop_duplicates()
-            .itertuples(index=False, name=None)
-        ):
-            if pid not in known_players:
-                raise ValueError(f"No season roster identity for forecast player {pid}")
-            # Missing official performance row for a registered player implies no appearance this gameweek.
-            outcomes.setdefault((season, gw, pid), zero)
-        forecasts.extend(
-            group_projection_gameweeks(prediction, season, row.gameweek, outcomes)
+        _, grouped = _load_verified_projection_gw(
+            directory,
+            int(row.gameweek),
+            str(row.projection_sha256),
+            season,
+            known_players,
+            outcomes,
         )
+        forecasts.extend(grouped)
     opening = records[0].pre_state
     manifest = json.loads((directory / "evaluation.json").read_bytes())
     if opening is None or manifest != {
@@ -212,36 +218,179 @@ def _load_run(
     return model, scores, trajectory, forecasts
 
 
+def _wide_gw_from_projection(proj: pd.DataFrame, work_dir: Path, gw: int) -> pd.DataFrame:
+    market = pd.read_parquet(
+        work_dir / "verified_inputs" / f"gw{gw:02d}" / "market.parquet",
+        columns=["player_id", "position_id", "club_id", "now_cost", "purchase_eligible"],
+    )
+    by_pg = proj.groupby(["player_id", "gameweek_id"])[["projected_points", "projected_minutes"]].sum()
+    wide = market.copy()
+    for target in range(gw, min(39, gw + 6)):
+        agg = by_pg.xs(target, level="gameweek_id")
+        wide[f"{target}_Pts"] = wide["player_id"].map(agg["projected_points"]).astype(float)
+        wide[f"{target}_xMins"] = wide["player_id"].map(agg["projected_minutes"]).astype(float)
+    return wide
+
+
+def _load_verified_projection_gw(
+    directory: Path,
+    gw: int,
+    expected_sha256: str,
+    season: str,
+    known_players: set[int],
+    outcomes: dict[tuple[str, int, int], dict[str, Any]],
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    zero = {sem[1]: 0.0 for sem in GUARD_SEMANTICS.values()}
+    path = directory / "projections" / f"gw{gw:02d}.parquet"
+    if sha256(path.read_bytes()).hexdigest() != expected_sha256:
+        raise ValueError(f"Fixture-grain projection checksum mismatch: {path}")
+    prediction = pd.read_parquet(path)
+    for pid, target_gw in (
+        prediction[["player_id", "gameweek_id"]]
+        .drop_duplicates()
+        .itertuples(index=False, name=None)
+    ):
+        if pid not in known_players:
+            raise ValueError(f"No season roster identity for forecast player {pid}")
+        # Missing official performance row for a registered player implies no appearance this gameweek.
+        outcomes.setdefault((season, target_gw, pid), zero)
+    return prediction, group_projection_gameweeks(prediction, season, gw, outcomes)
+
+
+def _load_paired_dir(
+    directory: Path,
+    season: str,
+    known_players: set[int],
+    outcomes: dict[tuple[str, int, int], dict[str, Any]],
+    champ_records: dict[int, ReplayDeadlineRecord],
+) -> tuple[str, pd.DataFrame, dict[int, ReplayDeadlineRecord], dict[int, pd.DataFrame], list[dict[str, Any]]]:
+    scores = pd.read_csv(directory / "paired_scores.csv")
+    if scores["gameweek"].to_list() != DAYS or not scores["season"].eq(season).all():
+        raise ValueError(f"Whole-season paired score inventory required: {directory}")
+    id_cols = ["model", "anchor_id", "model_version_hash", "protocol_hash", "source_sha256"]
+    if scores[id_cols].isna().any().any() or not scores[id_cols].nunique().eq(1).all():
+        raise ValueError(f"Paired identities change inside {directory}")
+    for field in ("model_version_hash", "protocol_hash", "source_sha256", "pre_state_hash", "checkpoint_id", "forecast_hash", "projection_sha256"):
+        if not scores[field].map(is_sha256).all():
+            raise ValueError(f"Incomplete paired provenance {field}: {directory}")
+    if len(set(directory.glob("paired_gw_*.json"))) != len(DAYS):
+        raise ValueError(f"Exactly one paired checkpoint per deadline required: {directory}")
+
+    model = str(scores.at[0, "model"])
+    records: dict[int, ReplayDeadlineRecord] = {}
+    wide_by_gw: dict[int, pd.DataFrame] = {}
+    forecasts: list[dict[str, Any]] = []
+    work_dir = directory.parent.parent
+    for row in scores.itertuples(index=False):
+        gw = int(row.gameweek)
+        champ_rec = champ_records[gw]
+        matches = list(directory.glob(f"paired_gw_{gw}_*.json"))
+        if len(matches) != 1:
+            raise ValueError(f"Expected single paired checkpoint at GW{gw} in {directory}")
+        file = matches[0]
+        rec = record_from_dict(json.loads(file.read_text(encoding="utf-8")))
+        validate_certified_record(rec)
+        if (
+            rec.pre_state is None
+            or rec.pre_state.rules_version != season
+            or rec.pre_state_hash != row.pre_state_hash
+            or rec.pre_state_hash != champ_rec.pre_state_hash
+            or file.name != f"paired_gw_{gw}_{rec.pre_state_hash}.json"
+            or rec.model_name != row.model
+            or rec.net_points != row.net_points
+            or rec.total_gross_points != row.gross_points
+            or rec.hit_penalty != row.hit_points
+            or rec.forecast_hash != row.forecast_hash
+            or rec.checkpoint_id != row.checkpoint_id
+            or rec.protocol_hash != row.protocol_hash
+            or rec.model_version_hash != row.model_version_hash
+        ):
+            raise ValueError(f"Paired checkpoint/score provenance mismatch: {file}")
+        verify_replay_record(
+            rec,
+            rec.pre_state,
+            model_name=model,
+            parent_checkpoint_id=rec.pre_state.parent_hash,
+        )
+        records[gw] = rec
+        proj, grouped = _load_verified_projection_gw(
+            directory, gw, str(row.projection_sha256), season, known_players, outcomes
+        )
+        forecasts.extend(grouped)
+        wide_by_gw[gw] = _wide_gw_from_projection(proj, work_dir, gw)
+    return model, scores, records, wide_by_gw, forecasts
+
+
+def _wide_from_replay_dir(directory: Path) -> dict[int, pd.DataFrame]:
+    work_dir = directory.parent.parent
+    return {
+        gw: _wide_gw_from_projection(
+            pd.read_parquet(directory / "projections" / f"gw{gw:02d}.parquet"), work_dir, gw
+        )
+        for gw in DAYS
+    }
+
+
+def _process_maps_for_season(season: str) -> tuple[dict[int, OutcomeBatch], dict[int, dict[int, float]], dict[int, dict[int, float]]]:
+    archive = REPO / "data/archive" / season / "processed"
+    perfs = pd.read_parquet(archive / "player_performances.parquet")
+    players_df = pd.read_parquet(archive / "players.parquet")
+    outcomes_by_gw = {gw: _outcomes_for_gw(season, gw) for gw in DAYS}
+    proc_by_gw, blend_by_gw = build_process_and_blend50_maps(
+        perfs, players_df, outcomes_by_gw, rules_version=season
+    )
+    return outcomes_by_gw, proc_by_gw, blend_by_gw
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--champion", type=Path, required=True)
-    parser.add_argument("--candidate", type=Path, action="append", required=True)
+    parser.add_argument("--candidate", type=Path, action="append", default=[])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--season", choices=(DEV_SEASON, FILTER_SEASON), default=DEV_SEASON
     )
     parser.add_argument("--pin", type=Path)
     parser.add_argument("--prefix-parity", type=Path)
+    parser.add_argument(
+        "--paired-candidate",
+        type=Path,
+        action="append",
+        default=[],
+        help="Optional 1-GW common-state paired candidate directory (from run_s1_replay/run_s2_filter --mode paired).",
+    )
+    parser.add_argument(
+        "--guardrail-k3",
+        type=Path,
+        help="Optional JSON mapping {calendar_name: {champion_dir, candidate_dir}} for ADR 0074 K=3 guardrail evaluation.",
+    )
     args = parser.parse_args()
+    if not args.candidate and not args.paired_candidate:
+        parser.error("Provide at least one --candidate or --paired-candidate directory")
     season = args.season
     selection = None
     parity = None
     prefix_digest = None
     reserved_protocol = None
     if season == FILTER_SEASON:
-        if not (args.pin and args.prefix_parity and len(args.candidate) == 1):
+        if not (
+            args.pin
+            and args.prefix_parity
+            and (len(args.candidate) == 1 or len(args.paired_candidate) == 1)
+        ):
             parser.error(
-                "S-2 requires --pin, --prefix-parity, and one frozen candidate"
+                "S-2 requires --pin, --prefix-parity, and one frozen candidate (--candidate and/or --paired-candidate)"
             )
         selection = _verified_selection(args.pin)
         directories, reserved_protocol = verified_s2_directories(
             selection, require_both_input_inventories=True
         )
-        if (
-            args.champion.resolve() != directories["champion"]
-            or args.candidate[0].resolve() != directories["candidate"]
-        ):
-            raise ValueError("S-2 comparison must use the two reserved replay arms")
+        if args.champion.resolve() != directories["champion"]:
+            raise ValueError("S-2 comparison must use the reserved Champion replay")
+        if args.candidate and args.candidate[0].resolve() != directories["candidate"]:
+            raise ValueError("S-2 rolling comparison must use the reserved candidate replay")
+        if args.paired_candidate and args.paired_candidate[0].resolve().parent.parent != directories["candidate"].parent.parent:
+            raise ValueError("S-2 paired candidate must reside inside the reserved candidate work directory")
         parity_bytes = args.prefix_parity.read_bytes()
         parity = pd.read_csv(BytesIO(parity_bytes))
         prefix_digest = sha256(parity_bytes).hexdigest()
@@ -279,11 +428,11 @@ def main() -> None:
         raise ValueError(
             "Dev Champion protocol no longer matches the archive and staged seed"
         )
-    inapplicable = {"defcon_points_mse"} if season == FILTER_SEASON else set()
+    applicability = guard_applicability_for_season(season)
     applicable = {
         name: semantics
         for name, semantics in GUARD_SEMANTICS.items()
-        if name not in inapplicable
+        if applicability[name] == "required"
     }
     margins = (
         selection.margins
@@ -313,6 +462,7 @@ def main() -> None:
         },
     }
     results, guard_rows, pairs = [], [], []
+    tiered_by_model: dict[str, Any] = {}
     compared = {champion}
     for directory in args.candidate:
         model, scores, trace, forecasts = _load_run(
@@ -362,6 +512,8 @@ def main() -> None:
             {(season, model): forecasts, (season, champion): champ_forecasts},
             cluster_by_gw=True,
         )
+        tiered_guards = evaluate_tiered_projection_guards(season, guards)
+        tiered_by_model[model] = tiered_guards
         guard_rows.extend(
             {"season": season, "model": model, **asdict(guard)} for guard in guards
         )
@@ -383,7 +535,13 @@ def main() -> None:
                 "candidate_net": sum(row.candidate_net_points for row in paired),
                 "champion_net": sum(row.champion_net_points for row in paired),
                 "delta_net": delta,
-                "projection_guards_ok": all(guard.passed for guard in guards),
+                "projection_guards_ok": tiered_guards.passed,
+                "tiered_projection_guards_ok": tiered_guards.passed,
+                "hard_core_guards_ok": tiered_guards.hard_core_passed,
+                "micro_event_tail_ok": tiered_guards.micro_event_tail_passed,
+                "legacy_all_guards_ok": all(guard.passed for guard in guards),
+                "projection_guard_blocking": list(tiered_guards.blocking_reasons),
+                "projection_guard_diagnostics": list(tiered_guards.diagnostic_notes),
                 "segment_guards_ok": all(segment_pass.values()),
                 "segment_mean_delta": means,
                 "segment_pass": segment_pass,
@@ -409,8 +567,129 @@ def main() -> None:
         )
     args.out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(pairs).to_csv(args.out / "paired_weekly_scores.csv", index=False)
-    pd.DataFrame(guard_rows).to_csv(args.out / "projection_guards.csv", index=False)
     (args.out / "guard_margins.json").write_bytes(margins_bytes)
+    if args.paired_candidate:
+        outcomes_by_gw, proc_by_gw, blend_by_gw = _process_maps_for_season(season)
+        champ_records_map = {rec.deadline: rec for rec in champ_trace.records}
+        champ_wide = _wide_from_replay_dir(args.champion)
+        paired_summaries: list[dict[str, Any]] = []
+        result_by_model = {row["model"]: row for row in results}
+        paired_compared = {champion}
+        for pdir in args.paired_candidate:
+            p_model, p_scores, p_records, p_wide, p_forecasts = _load_paired_dir(
+                pdir, season, players, outcomes, champ_records_map
+            )
+            if p_model in paired_compared:
+                raise ValueError(f"Duplicate paired candidate model {p_model}")
+            paired_compared.add(p_model)
+            p_binding = _binding(p_scores) if "evaluation_identity" in p_scores.columns else {
+                "model": p_model,
+                "protocol_hash": str(p_scores.at[0, "protocol_hash"]),
+                "model_version_hash": str(p_scores.at[0, "model_version_hash"]),
+                "source_sha256": str(p_scores.at[0, "source_sha256"]),
+            }
+            if str(p_scores.at[0, "anchor_id"]) != str(champ_scores.at[0, "anchor_id"]):
+                raise ValueError("Paired candidate anchor_id differs from Champion")
+            if str(p_binding["protocol_hash"]) != str(champ_binding["protocol_hash"]):
+                raise ValueError("Paired candidate protocol_hash differs from Champion")
+            if selection is not None:
+                expected = selection.arms["candidate"]
+                if (
+                    p_model != expected.name
+                    or p_binding["model_version_hash"] != expected.version
+                    or p_binding["source_sha256"] != expected.source_digest
+                    or p_binding["protocol_hash"] != reserved_protocol
+                ):
+                    raise ValueError("S-2 paired candidate does not match the reserved variant")
+            elif not s1_protocol_matches(
+                p_binding["protocol_hash"],
+                pdir.resolve().parent.parent / "seed/seed_2024-25",
+            ):
+                raise ValueError(f"Dev paired {p_model} protocol no longer matches the archive and staged seed")
+
+            if p_model in tiered_by_model:
+                cand_guards = tiered_by_model[p_model]
+            else:
+                p_guards = _guards_from_rows(
+                    {"candidate_name": p_model, "former_champion": champion},
+                    protocol,
+                    {(season, p_model): p_forecasts, (season, champion): champ_forecasts},
+                    cluster_by_gw=True,
+                )
+                guard_rows.extend(
+                    {"season": season, "model": p_model, **asdict(guard)} for guard in p_guards
+                )
+                cand_guards = evaluate_tiered_projection_guards(season, p_guards)
+                tiered_by_model[p_model] = cand_guards
+
+            p_report = evaluate_paired_common_state(
+                season,
+                p_model,
+                champion,
+                p_records,
+                champ_records_map,
+                p_wide,
+                champ_wide,
+                outcomes_by_gw,
+                proc_by_gw,
+                blend_by_gw,
+            )
+            if season == DEV_SEASON:
+                gate = evaluate_s1_dev_gate(p_report, cand_guards)
+                gate_payload: dict[str, Any] = {
+                    "s1_dev_gate_status": gate.status,
+                    "s1_dev_gate": asdict(gate),
+                }
+                if p_model in result_by_model:
+                    result_by_model[p_model]["s1_dev_gate_status"] = gate.status
+                    result_by_model[p_model]["delta_blend50"] = p_report.sum_delta_blend50
+                    result_by_model[p_model]["delta_realized_paired"] = p_report.sum_delta_realized
+            else:
+                s2_gate = evaluate_s2_filter_gate(p_report, cand_guards)
+                gate_payload = {
+                    "s2_filter_gate_passed": s2_gate.passed,
+                    "s2_filter_gate": asdict(s2_gate),
+                }
+            paired_summaries.append(
+                {
+                    "season": season,
+                    "model": p_model,
+                    "champion": champion,
+                    "sum_delta_realized": p_report.sum_delta_realized,
+                    "sum_delta_process": p_report.sum_delta_process,
+                    "sum_delta_blend50": p_report.sum_delta_blend50,
+                    "sum_delta_hgw_decayed_realized": p_report.sum_delta_hgw_decayed_realized,
+                    "sum_delta_hgw_decayed_process": p_report.sum_delta_hgw_decayed_process,
+                    "sum_delta_hgw_decayed_blend50": p_report.sum_delta_hgw_decayed_blend50,
+                    "nonzero_delta_gws_blend50": p_report.nonzero_delta_gws_blend50,
+                    "hac_p_sup_blend50": p_report.hac_blend50.p_value_superiority,
+                    "tiered_projection_guards_ok": cand_guards.passed,
+                    "hard_core_guards_ok": cand_guards.hard_core_passed,
+                    "micro_event_tail_ok": cand_guards.micro_event_tail_passed,
+                    **gate_payload,
+                }
+            )
+        (args.out / "paired_summary.json").write_text(
+            json.dumps(paired_summaries, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
+    if args.guardrail_k3:
+        spec = json.loads(args.guardrail_k3.read_text(encoding="utf-8"))
+        cal_deltas: dict[str, list[float]] = {}
+        for cal_name, entry in spec.items():
+            c_scores = pd.read_csv(Path(entry["champion_dir"]) / "scores.csv").sort_values("gameweek")
+            k_scores = pd.read_csv(Path(entry["candidate_dir"]) / "scores.csv").sort_values("gameweek")
+            cal_deltas[cal_name] = (
+                k_scores["net_points"].astype(float) - c_scores["net_points"].astype(float)
+            ).to_list()
+        guardrail = evaluate_multi_calendar_guardrail(season, cal_deltas)
+        (args.out / "guardrail_summary.json").write_text(
+            json.dumps(asdict(guardrail), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
+    pd.DataFrame(guard_rows).to_csv(args.out / "projection_guards.csv", index=False)
     (args.out / "summary.json").write_text(
         json.dumps(results, indent=2, sort_keys=True) + "\n"
     )
