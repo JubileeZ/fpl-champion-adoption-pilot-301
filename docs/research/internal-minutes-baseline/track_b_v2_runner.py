@@ -44,9 +44,10 @@ from models.def_xg_shrink_challenger import DefXgShrinkChallengerModel  # noqa: 
 from s2_historical_replay_inputs import stage_s2_inputs  # noqa: E402
 from track_a_v2_runner import (  # noqa: E402
     _bootstrap_meta_maps,
-    _eval_prepared_arm,
     _normalize_pred_for_minutes_eval,
     _wide_from_long,
+    execute_minutes_runner,
+    upsert_metrics_csv,
 )
 
 OUT_DIR = RUNNER_DIR
@@ -451,25 +452,13 @@ def run_solio_diagnostic(solio_csv: Path, *, out_csv: Path | None = None) -> pd.
     return df_diag
 
 
-def _upsert_csv(out_path: Path, df_new: pd.DataFrame) -> pd.DataFrame:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    if out_path.is_file():
-        existing = pd.read_csv(out_path)
-        new_keys = set(zip(df_new["season"].astype(str), df_new["arm"].astype(str)))
-        keep_mask = [
-            (str(s), str(a)) not in new_keys
-            for s, a in zip(existing["season"], existing["arm"])
-        ]
-        df_new = pd.concat([existing.loc[keep_mask], df_new], ignore_index=True)
-    df_new.to_csv(out_path, index=False)
-    return df_new
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seasons", default="2025-26")
     parser.add_argument("--arm", default="track_b_restored_default", help=f"Single arm ({', '.join(sorted(ARM_CONFIGS))})")
     parser.add_argument("--arms", default="", help="Optional comma-separated arms")
+    parser.add_argument("--baseline-arm", default="track_b_restored_default", help="Baseline arm for ADR 0074 paired evaluation")
+    parser.add_argument("--eval-mode", choices=("paired", "rolling", "paired+k3"), default="paired")
     parser.add_argument("--use-avail-history", action="store_true")
     parser.add_argument("--stage1-only", action="store_true")
     parser.add_argument("--keep-cache", action="store_true")
@@ -484,34 +473,26 @@ def main() -> None:
 
     seasons = [s.strip() for s in args.seasons.split(",") if s.strip()]
     arms = [a.strip() for a in args.arms.split(",") if a.strip()] if args.arms else [args.arm]
-    rows: list[dict[str, Any]] = []
-    for season in seasons:
-        for arm in arms:
-            prepare_arm(season, arm, use_avail_history=args.use_avail_history)
-        if len(arms) == 1:
-            rows.append(_eval_prepared_arm(
-                season, arms[0], stage1_only=args.stage1_only, cache_root=CACHE_ROOT, model_version_prefix="track-b-v2"
-            ))
-        else:
-            with ProcessPoolExecutor(max_workers=min(len(arms), 4)) as executor:
-                futs = [
-                    executor.submit(
-                        _eval_prepared_arm,
-                        season,
-                        arm,
-                        stage1_only=args.stage1_only,
-                        cache_root=CACHE_ROOT,
-                        model_version_prefix="track-b-v2",
-                    )
-                    for arm in arms
-                ]
-                for fut in as_completed(futs):
-                    rows.append(fut.result())
+    rows, verdicts = execute_minutes_runner(
+        seasons=seasons,
+        arms=arms,
+        baseline_arm=args.baseline_arm,
+        eval_mode=args.eval_mode,
+        use_avail_history=args.use_avail_history,
+        stage1_only=args.stage1_only,
+        cache_root=CACHE_ROOT,
+        model_version_prefix="track-b-v2",
+        prepare_arm_fn=prepare_arm,
+    )
 
     df = pd.DataFrame(rows)
     if args.out_csv:
-        df = _upsert_csv(Path(args.out_csv), df)
+        df = upsert_metrics_csv(Path(args.out_csv), df)
+        if verdicts:
+            Path(args.out_csv).with_suffix(".verdict.json").write_text(json.dumps(verdicts, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(df.to_string(index=False))
+    if verdicts:
+        print(json.dumps(verdicts, indent=2, sort_keys=True))
 
     if not args.keep_cache and CACHE_ROOT.exists():
         shutil.rmtree(CACHE_ROOT)

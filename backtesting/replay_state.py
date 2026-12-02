@@ -191,14 +191,15 @@ def _validate_outcome(outcome: Outcome) -> None:
             raise ValueError("Zero-minute card penalty mismatch")
 
 
-def score_lineup(
+def resolve_lineup_scoring_slots(
     squad: tuple[Player, ...],
     lineup: Lineup,
     outcomes: dict[int, Outcome],
     chip: Chip | None,
     *,
     allow_club_overage: bool = False,
-) -> tuple[int, int]:
+) -> tuple[tuple[int, ...], int | None, int]:
+    """Validate legality and resolve FPL auto-subs + captain factor without scoring values."""
     validate_squad(squad, allow_club_overage=allow_club_overage)
     if chip not in (None, "wildcard", "free_hit", "bench_boost", "triple_captain"):
         raise ValueError("Unsupported chip")
@@ -233,9 +234,29 @@ def score_lineup(
                         choices.append((replacements, removed))
         replacements, removed = min(choices, key=lambda item: (-len(item[0]), tuple(lineup.bench.index(i) for i in item[0])))
         scoring = tuple(i for i in lineup.starters if i not in removed) + replacements
-    gross = sum(outcomes[i].points for i in scoring)
     captain = lineup.captain if outcomes[lineup.captain].minutes > 0 else lineup.vice
-    increment = outcomes[captain].points * (2 if chip == "triple_captain" else 1) if outcomes[captain].minutes > 0 else 0
+    if outcomes[captain].minutes > 0:
+        cap_pid: int | None = captain
+        cap_mult = 2 if chip == "triple_captain" else 1
+    else:
+        cap_pid = None
+        cap_mult = 0
+    return scoring, cap_pid, cap_mult
+
+
+def score_lineup(
+    squad: tuple[Player, ...],
+    lineup: Lineup,
+    outcomes: dict[int, Outcome],
+    chip: Chip | None,
+    *,
+    allow_club_overage: bool = False,
+) -> tuple[int, int]:
+    scoring, cap_pid, cap_mult = resolve_lineup_scoring_slots(
+        squad, lineup, outcomes, chip, allow_club_overage=allow_club_overage
+    )
+    gross = sum(outcomes[i].points for i in scoring)
+    increment = outcomes[cap_pid].points * cap_mult if cap_pid is not None else 0
     return gross, increment
 
 
