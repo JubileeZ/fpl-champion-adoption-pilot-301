@@ -68,6 +68,7 @@ def test_strategic_applies_variance_defaults_and_hit_hurdle() -> None:
     # Weekly penalties should remain unscaled
     assert overrides_h10["starter_xmins_floor"] == 65.0
     assert overrides_h10["starter_xmins_penalty"] == 10.0
+    assert overrides_h10["xmins_ramp_width"] == 30.0
     assert overrides_h10["bench_cover_min"] == 12
     assert overrides_h10["def_stack_cap"] == 2
 
@@ -83,6 +84,8 @@ def test_strategic_applies_variance_defaults_and_hit_hurdle() -> None:
     assert applied["weekly_hit_limit"] == 1
     assert applied["strategic_options"]["hit_friction"] == 3.0
     assert applied["strategic_options"]["starter_xmins_floor"] == 65.0
+    assert applied["strategic_options"]["xmins_ramp_width"] == 30.0
+    assert DEFAULT_STRATEGIC_OPTIONS["xmins_ramp_width"] == 30.0
 
 
 def test_both_arms_always_feasible() -> None:
@@ -119,11 +122,15 @@ def test_apply_scenario_arm_idempotent_scaling_and_isolation() -> None:
     assert "ft_value_list" not in unconstrained or unconstrained["ft_value_list"] is None
     assert "spare_ft_hold_weight" not in unconstrained or unconstrained["spare_ft_hold_weight"] is None
     assert unconstrained["ft_use_penalty"] == 0.2
+    for key in DEFAULT_STRATEGIC_OPTIONS:
+        assert unconstrained.get(key) is None
 
     no_hit = apply_scenario_arm(second_pass, ARM_NO_HIT)
     assert "ft_value_list" not in no_hit or no_hit["ft_value_list"] is None
     assert "spare_ft_hold_weight" not in no_hit or no_hit["spare_ft_hold_weight"] is None
     assert no_hit["ft_use_penalty"] == 0.2
+    for key in DEFAULT_STRATEGIC_OPTIONS:
+        assert no_hit.get(key) is None
 
 
 def test_unknown_arm_raises() -> None:
@@ -255,6 +262,20 @@ def test_compute_scenarios_digest_sensitivity(tmp_path: Path) -> None:
         strategic_options={"spare_ft_hold_weight": 0.0},
     )
     assert d4 != d5
+
+    # normalize_strategic_options clamps negative xmins_ramp_width to 0.0, supports alias, and invalidates digest
+    assert normalize_strategic_options({"xmins_ramp_width": -5.0})["xmins_ramp_width"] == 0.0
+    assert normalize_strategic_options({"strategic_xmins_ramp_width": 15.0})["xmins_ramp_width"] == 15.0
+    d6 = compute_scenarios_digest(
+        processed_dir=p_dir,
+        target_gw=5,
+        horizon=6,
+        champion="linear_baseline",
+        booked_chips={"use_wc": [6]},
+        gap=0.01,
+        strategic_options={"spare_ft_hold_weight": 0.0, "xmins_ramp_width": 0.0},
+    )
+    assert d5 != d6
 
 
 def test_execute_transfer_plan_scenarios_reuses_cache(tmp_path: Path) -> None:

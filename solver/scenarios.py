@@ -9,6 +9,7 @@ from typing import Any, Mapping, Sequence
 
 from projections.expected_gw_score import PlayerGw, auto_captain_alternatives, expected_gw_score
 from solver.utils import DEFAULT_PLANNING_HORIZON
+from solver.xmins_risk import DEFAULT_XMINS_RAMP_WIDTH
 
 ARM_STRATEGIC = "strategic"
 ARM_UNCONSTRAINED = "unconstrained"
@@ -44,6 +45,7 @@ DEFAULT_STRATEGIC_OPTIONS: dict[str, Any] = {
     "hit_friction": 1.8,
     "starter_xmins_floor": 65.0,
     "starter_xmins_penalty": 10.0,
+    "xmins_ramp_width": DEFAULT_XMINS_RAMP_WIDTH,
     "bench_cover_min": 12,
     "bench_cover_xmins": 65.0,
     "bench_cover_penalty": 1.5,
@@ -84,6 +86,7 @@ def effective_horizon_scale(
 _STRATEGIC_KEY_ALIASES: dict[str, str] = {
     "hit_buffer": "hit_friction",
     "starter_min_xmins": "starter_xmins_floor",
+    "strategic_xmins_ramp_width": "xmins_ramp_width",
     "defensive_stack_cap": "def_stack_cap",
     "gk_friction_penalty": "gk_transfer_friction",
 }
@@ -99,6 +102,7 @@ def normalize_strategic_options(raw: Mapping[str, Any] | None) -> dict[str, Any]
         canon = _STRATEGIC_KEY_ALIASES.get(str(key), str(key))
         if canon in out:
             out[canon] = int(val) if isinstance(out[canon], int) else float(val)
+    out["xmins_ramp_width"] = max(0.0, float(out["xmins_ramp_width"]))
     return out
 
 
@@ -204,6 +208,8 @@ def apply_scenario_arm(
         options.pop("ft_value_list", None)
         options.pop("horizon_scale", None)
         options.pop("spare_ft_hold_weight", None)
+        for key in DEFAULT_STRATEGIC_OPTIONS:
+            options.pop(key, None)
     active_strategic = dict(base_options.get("strategic_options") or {})
     old_scale = float(base_options.get("horizon_scale") or 1.0)
     if old_scale > 0 and abs(old_scale - 1.0) > 1e-4 and not strategic_options:

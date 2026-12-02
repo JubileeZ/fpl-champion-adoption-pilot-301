@@ -243,6 +243,7 @@ def test_solve_cli_defaults_to_single_arm_strategic_gap_zero(capsys: pytest.Capt
         options_passed = mock_single.call_args.args[0]
         assert options_passed["weekly_hit_limit"] == 1
         assert options_passed["strategic_options"]["starter_xmins_floor"] == 65.0
+        assert options_passed["strategic_options"]["xmins_ramp_width"] == 30.0
         assert options_passed["horizon_scale"] == pytest.approx(1.4437, rel=1e-3)
         assert "2" in options_passed["ft_value_list"]
         assert options_passed["gap"] == 0.0

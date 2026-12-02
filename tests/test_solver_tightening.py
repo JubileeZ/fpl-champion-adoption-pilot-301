@@ -151,6 +151,7 @@ def _build_synthetic_solver_inputs(
     [
         ("normal", {}),
         ("strategic", {"strategic_mode": True}),
+        ("strategic_legacy_binary", {"strategic_mode": True, "xmins_ramp_width": 0.0}),
         ("no_hit", {"strategic_mode": True, "weekly_hit_limit": 0}),
         ("use_wc", {"strategic_mode": True, "use_wc": [7]}),
         ("use_wc_gw6", {"strategic_mode": True, "use_wc": [6]}),
@@ -184,7 +185,8 @@ def test_v3_plus_tightening_exact_parity_and_golden_oracle(
     with patch("solver.solver._exact_k_domination_prune", side_effect=lambda data, *_a, **_k: data):
         sols_unpruned = solve_multi_period_fpl(prepared_unpruned, opts_unpruned)
 
-    exp_score, exp_xp, exp_iter2_score = _PRE_V3_GOLDEN[case_name]
+    golden_key = "strategic" if case_name == "strategic_legacy_binary" else case_name
+    exp_score, exp_xp, exp_iter2_score = _PRE_V3_GOLDEN[golden_key]
     assert sols_new[0]["score"] == pytest.approx(exp_score, abs=1e-5)
     assert sols_new[0]["total_xp"] == pytest.approx(exp_xp, abs=1e-5)
     if exp_iter2_score is not None:
@@ -329,3 +331,96 @@ def test_scenarios_dispatch_uses_process_pool_when_multithreaded_and_thread_pool
     assert pool_kinds == ["proc:3"]
     assert payload["meta"]["status"] == "ok"
     assert json.loads((tmp_path / "scenarios.json").read_text(encoding="utf-8"))["meta"]["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "ramp_case,strat_overrides",
+    [
+        ("default_ramp_35_65", {}),
+        (
+            "custom_floor_and_width",
+            {"starter_xmins_floor": 70.0, "bench_cover_xmins": 60.0, "xmins_ramp_width": 20.0},
+        ),
+        ("legacy_binary_step", {"xmins_ramp_width": 0.0}),
+    ],
+)
+def test_exact_k_domination_prune_interior_ramp_parity(
+    tmp_path: Path,
+    ramp_case: str,
+    strat_overrides: dict[str, Any],
+) -> None:
+    """Pruned vs unpruned solves match to 0% optimality loss across interior [35m, 65m] xMins candidates."""
+    del ramp_case
+    my_data, base_opts, _ = _build_synthetic_solver_inputs(tmp_path, horizon=3, ft=2, ft_base=2, extra_players=0)
+    data = dataset()
+    players = list(data["players"])
+    next_id = max(p["id"] for p in players) + 1
+    ramp_xmins = (30.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 90.0)
+    for idx, xm in enumerate(ramp_xmins):
+        for pos_id, pos_code in ((2, "D"), (3, "M"), (4, "F")):
+            players.append(
+                {
+                    "id": next_id,
+                    "name": f"Ramp{pos_code}{idx}",
+                    "pos": pos_code,
+                    "pos_id": pos_id,
+                    "team_id": 1,
+                    "price": 5.0 + 0.5 * (idx % 3),
+                    "projections": {
+                        f"gw{gw}": {"total_xp": 4.2 + 0.35 * (idx % 5) + 0.1 * gw, "xmins": xm}
+                        for gw in range(6, 9)
+                    },
+                }
+            )
+            next_id += 1
+
+    proj_path = tmp_path / "ramp_projections.csv"
+    rows = []
+    for p in players:
+        row: dict[str, Any] = {
+            "ID": p["id"],
+            "Name": p["name"],
+            "Pos": p["pos"],
+            "Price": p["price"],
+            "Team": f"Club{p['team_id']}",
+        }
+        for gw in range(6, 9):
+            proj = p["projections"].get(f"gw{gw}") or p["projections"]["gw6"]
+            row[f"{gw}_Pts"] = float(proj["total_xp"])
+            row[f"{gw}_xMins"] = float(proj.get("xmins", 90.0))
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(proj_path, index=False)
+
+    bootstrap = dict(base_opts["fpl_bootstrap"])
+    bootstrap["elements"] = [
+        {
+            "id": p["id"],
+            "web_name": p["name"],
+            "team": p["team_id"],
+            "element_type": p["pos_id"],
+            "now_cost": int(round(p["price"] * 10)),
+        }
+        for p in players
+    ]
+    opts = {
+        **base_opts,
+        "fpl_bootstrap": bootstrap,
+        "projections_path": str(proj_path),
+        "strategic_mode": True,
+        "strategic_options": strat_overrides,
+        **strat_overrides,
+    }
+    prepared_pruned = prep_data(my_data, opts)
+    prepared_unpruned = prep_data(my_data, opts)
+    assert len(_exact_k_domination_prune(prepared_pruned, opts, [6, 7, 8])["merged_data"]) < len(prepared_pruned["merged_data"])
+
+    sols_pruned = solve_multi_period_fpl(prepared_pruned, opts)
+    with patch("solver.solver._exact_k_domination_prune", side_effect=lambda d, *_a, **_k: d):
+        sols_unpruned = solve_multi_period_fpl(prepared_unpruned, opts)
+
+    assert sols_pruned[0]["score"] == pytest.approx(sols_unpruned[0]["score"], abs=1e-6)
+    assert sols_pruned[0]["total_xp"] == pytest.approx(sols_unpruned[0]["total_xp"], abs=1e-6)
+    assert sols_pruned[0]["strategic_audit"]["total_slack_penalty"] == pytest.approx(
+        sols_unpruned[0]["strategic_audit"]["total_slack_penalty"], abs=1e-2
+    )
+    assert sols_pruned[0]["strategic_audit"]["total_hits"] == sols_unpruned[0]["strategic_audit"]["total_hits"]

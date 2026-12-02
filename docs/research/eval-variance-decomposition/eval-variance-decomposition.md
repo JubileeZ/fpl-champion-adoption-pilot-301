@@ -1,13 +1,13 @@
 # S-1 Evaluation Variance Decomposition, 65m Starter-Floor Cliff & Solver Decoupling
 
-**Updated**: 2026-12-02T06:40:00+07:00  
-**Data stamp**: 2025-26 (`S-1`) empirical mirror (`GW1..38`, `fa9972a0`, 2026-12-01)  
-**Season**: `2025-26` (`S-1` Development; `2026-27` `S` and `2024-25` `S-2` untouched)  
-**Status**: Active (`[D1]` `#264` & `[G1]` `#267` / `ADR 0074` complete)  
-**Purpose**: Quantify how much of Track B's `-8` to `-89` `S-1` MILP loss stems from the solver's `65m` binary starter-floor cliff (`starter_xmins_penalty=10.0`) versus 38-GW butterfly path divergence, and identify the lowest-variance evaluator and solver-decoupling design that preserves `threads=1, target_gap=0.0` exact optimality.  
-**Scope**: Read-only `2025-26` (`S-1`) evaluation of `track_b_restored_default` (`SP_Soft_Shield_M1`), `bucket_a_only`, `bucket_ab`, `bucket_b_cons`, and `L1_native` under `DefXgShrinkChallengerModel`. Zero production edits; zero `2026-27` or `2024-25` reads.  
-**Related**: [Wayfinder Map #263](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/263) · [[D1] #264](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/264) · [[G1] #267](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/267) · [ADR 0074](../../adr/0074-evaluation-reform-solver-risk-ramp-and-tiered-guards.md) · [ADR 0073](../../adr/0073-internal-minutes-baseline-v2-and-causal-availability-history.md) · [Internal Minutes Baseline](../internal-minutes-baseline/internal-minutes-baseline.md)  
-**Artifact**: [diagnose_s1_variance.py](diagnose_s1_variance.py) · [counterfactual_summary.csv](counterfactual_summary.csv) · [starter_floor_crossings_summary.csv](starter_floor_crossings_summary.csv) · [dgw_cameo_audit.csv](dgw_cameo_audit.csv) · [paired_summary.csv](paired_summary.csv) · [calendar_spread.csv](calendar_spread.csv) · [calendar_totals.csv](calendar_totals.csv) · [risk_pruning_parity.csv](risk_pruning_parity.csv) · [risk_panel_summary.csv](risk_panel_summary.csv) · [risk_rolling_verification.csv](risk_rolling_verification.csv) · [risk_check4b_pruning_parity.csv](risk_check4b_pruning_parity.csv) · [risk_check4b_panel_summary.csv](risk_check4b_panel_summary.csv) · [risk_check4b_rolling_verification.csv](risk_check4b_rolling_verification.csv)
+**Updated**: 2026-12-03T00:00:00+07:00  
+**Data stamp**: 2025-26 (`S-1`) & 2024-25 (`S-2`) empirical mirrors (`GW1..38`, `fa9972a0`, 2026-12-01); `[I1]` `#268` operational live `H=10` (`GW14`, `ffb4ff65`, 2026-12-02)  
+**Season**: `2025-26` (`S-1` Development) & `[I1]` post-implementation certified baselines on `S-1` (`2025-26`) / `S-2` (`2024-25`) (`2026-27` `S` strictly sealed)  
+**Status**: Active (`[D1]` `#264`, `[G1]` `#267` / `ADR 0074`, & `[I1]` `#268` complete)  
+**Purpose**: Quantify how much of Track B's `-8` to `-89` `S-1` MILP loss stems from the solver's `65m` binary starter-floor cliff (`starter_xmins_penalty=10.0`) versus 38-GW butterfly path divergence, identify the lowest-variance evaluator and solver-decoupling design that preserves `threads=1, target_gap=0.0` exact optimality, and record the `[I1]` decoupled production baselines.  
+**Scope**: Read-only `2025-26` (`S-1`) decomposition (`[D1]`/`[G1]`) plus `[I1]` (`#268`) certified `S-1`/`S-2` baseline re-establishment and live `H=10` runtime check (`[35m, 65m]` Capped xMins Risk Ramp); zero `2026-27` tuning.  
+**Related**: [Wayfinder Map #263](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/263) · [[D1] #264](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/264) · [[G1] #267](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/267) · [[I1] #268](https://github.com/JubileeZ/fpl-jubilee-ascent/issues/268) · [ADR 0074](../../adr/0074-evaluation-reform-solver-risk-ramp-and-tiered-guards.md) · [ADR 0073](../../adr/0073-internal-minutes-baseline-v2-and-causal-availability-history.md) · [Internal Minutes Baseline](../internal-minutes-baseline/internal-minutes-baseline.md)  
+**Artifact**: [diagnose_s1_variance.py](diagnose_s1_variance.py) · [run_i1_decoupled_baselines.py](run_i1_decoupled_baselines.py) · [counterfactual_summary.csv](counterfactual_summary.csv) · [starter_floor_crossings_summary.csv](starter_floor_crossings_summary.csv) · [dgw_cameo_audit.csv](dgw_cameo_audit.csv) · [paired_summary.csv](paired_summary.csv) · [calendar_spread.csv](calendar_spread.csv) · [calendar_totals.csv](calendar_totals.csv) · [risk_pruning_parity.csv](risk_pruning_parity.csv) · [risk_panel_summary.csv](risk_panel_summary.csv) · [risk_rolling_verification.csv](risk_rolling_verification.csv) · [risk_check4b_pruning_parity.csv](risk_check4b_pruning_parity.csv) · [risk_check4b_panel_summary.csv](risk_check4b_panel_summary.csv) · [risk_check4b_rolling_verification.csv](risk_check4b_rolling_verification.csv) · [i1_decoupled_baselines.csv](i1_decoupled_baselines.csv)
 
 ## Sources
 
@@ -23,8 +23,9 @@
 Full redo docs/research/eval-variance-decomposition/eval-variance-decomposition.md
 
 1. Run `uv run python docs/research/eval-variance-decomposition/diagnose_s1_variance.py --phase all --workers 4`.
-2. Inspect `independent_summary.csv` (`net`, `optimal_gws`), `counterfactual_summary.csv` (`xp_average_contrast`, `xmins_average_contrast`, `interaction_net`), `starter_floor_crossings_summary.csv`, `dgw_cameo_audit.csv`, `paired_summary.csv` (`se_season_hac`, `var_reduction_pct`, `sum_delta`), `calendar_spread.csv` (`alt_sd_delta_net`, `alt_delta_range`), `risk_pruning_parity.csv` (`abs_obj_diff`), `risk_panel_summary.csv` (`realized_net`, `blend50_net`, `mean_wall_seconds`, `no_show_starters`), and `risk_rolling_verification.csv` (`net`, `delta_vs_sp`, `total_solver_seconds`).
-3. Keep `.tmp/agent/` clean after verification (omit `--keep-cache` or delete `.tmp/agent/eval-variance-decomposition` and `.tmp/agent/track-b-v2-verify`).
+2. Run `uv run python docs/research/eval-variance-decomposition/run_i1_decoupled_baselines.py --workers 4`.
+3. Inspect `independent_summary.csv` (`net`, `optimal_gws`), `counterfactual_summary.csv` (`xp_average_contrast`, `xmins_average_contrast`, `interaction_net`), `starter_floor_crossings_summary.csv`, `dgw_cameo_audit.csv`, `paired_summary.csv` (`se_season_hac`, `var_reduction_pct`, `sum_delta`), `calendar_spread.csv` (`alt_sd_delta_net`, `alt_delta_range`), `risk_pruning_parity.csv` (`abs_obj_diff`), `risk_panel_summary.csv` (`realized_net`, `blend50_net`, `mean_wall_seconds`, `no_show_starters`), `risk_rolling_verification.csv` (`net`, `delta_vs_sp`, `total_solver_seconds`), and `i1_decoupled_baselines.csv` (`net_points`, `optimal_gws`, `replay_solver_identity`, `core_closure_hash`, `live_h10_wall_seconds`).
+4. Keep `.tmp/agent/` clean after verification (omit `--keep-cache` or delete `.tmp/agent/eval-variance-decomposition`, `.tmp/agent/i1_baselines_cache`, and `.tmp/agent/track-b-v2-verify`).
 ```
 
 ## Method
@@ -123,6 +124,17 @@ During `[G1]` (`#267`) adversarial review, solver parity audit revealed that `ra
 - **Full 38-GW rolling verification (`risk_check4b_rolling_verification.csv`, `38/38 OPTIMAL`):**
   - **`floor_ramp_35_65`**: `SP_Soft_Shield_M1 = 2179` (`16` hit pts — **4 hits vs `5` under `native_65` and `9` under `[45, 75]`**, `369.65s`, max `39.80s`, `sub60 = 32`), `L1_native = 2153` (`+33` vs `native_65`, `424.02s`, max `46.80s`), `bucket_ab = 2152` (`341.02s`, max **`32.35s`** vs `227.49s` — `7×` faster worst-case GW).
   - **`floor_ramp_40_65`**: `SP_Soft_Shield_M1 = 2179` (`16` hit pts, **`303.85s`** — `2.2×` faster, max `31.45s`, `sub60 = 31`), `L1_native = 2133` (`492.71s`, max `75.89s`), `bucket_ab = 2122` (`409.71s`, max `79.81s`).
+
+#### 6. `[I1]` Production Decoupled Baselines (`i1_decoupled_baselines.csv`)
+
+Re-established certified `600s` `target_gap=0.0` `threads=1` baselines under shipped `[35m, 65m]` Capped xMins Risk Ramp (`xmins_ramp_width=30.0`, `replay_solver_identity=b3a43c7d4f6c81f7225c12014b344579701f95b0b59c7377a36c4cd2c4e21a5c`, `core_closure_hash=c00f6949e3d6de172514954bab305f6ccda739ba509103921d1df703d07589cb`), plus live `H=10` benchmark (`19.184s` `Optimal`, `<= 120s`, `ramp_5band` fallback not triggered):
+
+| Season | Arm | Net Points | Gross Points | Hits | Optimal GWs | Total Solver (s) | Max GW (s) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `2025-26` (`S-1`) | `L1_native` | `2,153` | `2,173` | `20` | `38/38` | `406.653` | `44.470` |
+| `2025-26` (`S-1`) | `SP_Soft_Shield_M1` | `2,179` | `2,195` | `16` | `38/38` | `355.544` | `38.000` |
+| `2024-25` (`S-2`) | `L1_native` | `2,326` | `2,334` | `8` | `38/38` | `914.437` | `179.437` |
+| `2024-25` (`S-2`) | `SP_Soft_Shield_M1` | `2,233` | `2,257` | `24` | `38/38` | `942.614` | `210.140` |
 
 ### Alternatives
 
