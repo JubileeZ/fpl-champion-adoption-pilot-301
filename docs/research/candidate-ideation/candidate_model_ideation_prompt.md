@@ -16,32 +16,28 @@ If you have web browsing capabilities, you may inspect the public repository to 
 - **Active Model Champion**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/models/def_xg_shrink_challenger.py
 - **Feature Contract & Processor**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/features/builder.py and https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/features/processor.py
 - **Authoritative Candidate Ledger**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/docs/research/candidate-ledger/candidate_ledger.csv
-- **Promotion Foundation (ADR 0066)**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/docs/adr/0066-backtesting-and-promotion-foundation.md
+- **Promotion Foundation (ADR 0066 & ADR 0074)**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/docs/adr/0066-backtesting-and-promotion-foundation.md and https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/docs/adr/0074-evaluation-reform-solver-risk-ramp-and-tiered-guards.md
 - **Constrained XI Gate & Evaluation Rigor (ADR 0064)**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/docs/adr/0064-promotion-gate-and-evaluation-rigor-overhaul.md
 - **Archive Testing & Leakage Boundary**: https://github.com/JubileeZ/fpl-jubilee-ascent/blob/main/docs/testing/archive-testing.md
 
 We operate under strict empirical model governance:
 - **Active Model Champion**: `def_xg_shrink_challenger` (provisional). It operates across all 38 Gameweeks using Empirical Bayes shrinkage on defender xG ($K_{\text{DEF}}=2400$) combined with learned start probabilities, three-state participation modeling, calibrated opponent matchup shares ($s=0.40$), and face-value attack weights ($1.0 \times xG$, $1.0 \times xA$).
 - **Critical ADR 0066 & ADR 0064 Finding**: Under realistic squad constraints, `def_xg_shrink_challenger` decisively outperformed `adaptive_causal_challenger` on the 2025–26 Dev season ($\Delta = +0.8947$ pts/GW). The apparent unconstrained margin of earlier ML models was an artifact of selecting £110m+ illegal squads of all premiums. True predictive alpha in FPL requires accurately valuing £4.5m–£5.5m budget enablers within the 15-player £100.0m squad to fund premium assets, rather than over-indexing on expensive premiums with fragile rotation bench cover.
-- **Downstream Consumer**: Multi-period HiGHS MILP solver optimizing transfer paths and lineups over a 1-10 GW horizon subject to 5 "Strategic" variance constraints (ADR 0061), horizon-scaled hit/GK friction, and diminishing emergency Free Transfer Value schedule (ADR 0065).
-- **Promotion Gate (ADR 0066 Foundation & ADR 0064 Standards)**: Any new model ("Candidate") must pass our multi-season evaluation: **Primary Estimand is Rolling Transfer Plan Net FPL Points** under an independent 6-GW Strategic transfer plan replay initialized from the neutral GW1 ownership anchor (15-player £100.0m squad, bank balance, rolling transfers, hit deductions, bench cover). Evaluated via paired non-wrapping Moving Block Bootstrap ($L=5$, $B=20,000$) with family-wise error control ($\text{FWER} \le 0.05$), substantive projection non-inferiority guards (total, minutes, components), and supporting diagnostic screens (including £100.0m 15-player Squad + Formation XI with bench auto-subs and rolling squad churn $\le \text{Champ} + 0.50$ players/GW). Four-way scientific verdicts (`pass`, `fail`, `inconclusive`, `invalid`); inconclusive directs to fresh registered confirmation without dead lever lock.
-- **Historical Ledger**: 120 candidate model levers recorded. 96 have failed or been logged dead (96 currently locked under 1-year moratorium). We maintain an authoritative taxonomy of proven dead levers that must NOT be proposed.
-- **Evaluation Boundary & Sealed Window**: Develop on 2025-26 with 2024-25 seed. Freeze each Candidate before its single 2024-25 confirmation run with 2023-24 seed; never tune on confirmation. 2026-27 GW6+ is sealed: no ideation evidence, tuning, smoke tests, or ablations from that window; one post-promotion check per Champion only.
-  - **CRITICAL FOR WEB-BROWSING MODELS**: Do NOT inspect, query, or infer features from `data/archive/2026-27/` or any live 2026-27 performance files in the public repository. All proposals must derive strictly from 2025–26 developmental principles.
-
-### Current Session Focus (2026-11-10)
-
-Improve promising OPEN candidates using saved development evidence and actual code. Active dead locks remain binding. Review near-miss candidates EXT-20, EXT-23, EXT-32, EXT-33, EXT-34, preserving Champion protections and avoiding double use of existing signals. Oracle external minutes reconstruct participation states; oracle/native score differences do not isolate minutes error. Prefer few defensible ideas over filling the general slate count. Each queue entry requires a supported manifest, explicit parent/lock distinctions, bounded preregistered grid, ablations, and honest partial skeleton status. No new backtests or confirmation/holdout reads during ideation.
+- **Downstream Consumer**: Multi-period HiGHS MILP solver optimizing transfer paths and lineups over a 1-10 GW horizon subject to 5 "Strategic" variance constraints (ADR 0061, with ADR 0074 `[35m, 65m]` Capped xMins Risk Ramp + soft bench cover replacing the binary `65m` cliff), horizon-scaled hit/GK friction, and diminishing emergency Free Transfer Value schedule (ADR 0065).
+- **Historical Qualification & Promotion Gate (ADR 0066 & ADR 0074)**: Historical qualification evaluates **1-GW Common-State Paired Decision Value** (`50/50 Blended` primary from Champion's verified causal `pre_state` bank + `Realized >= 0.0` co-check; `S-1` MPES `>= +10.0` pts, `>= 6` nonzero GWs, `p_sup <= 0.10`; positive sub-MPES `0 < blend50 < +10` levers eligible for `K <= 4` Complementary Bundling on `S-1` without spending `S-2`; 1 frozen finalist/bundle per family on untuned `S-2` `blend50 > 0.0` & `realized >= 0.0`; `K=3` Multi-Calendar Rolling Guardrail on both seasons; `10` Hard Core `PASS` / `5` Micro-Event Tail `FAIL`-only guard tiers). Active-season `S` confirmation still evaluates **Rolling Transfer Plan Net FPL Points** (Realized) under independent 6-GW Strategic transfer plan replay (15-player £100.0m squad, neutral GW1 ownership anchor), paired non-wrapping MBB ($L=5$, $B=20,000$) with $\text{FWER} \le 0.05$, and supporting Constrained Legal Formation XI (£83.5m) / churn diagnostics. Four-way scientific verdicts (`pass`, `fail`, `inconclusive`, `invalid`) stay distinct from the 6-status ledger (`open`, `historically_qualified`, `shipped`, `dead`, `inconclusive`, `invalid`): only demonstrated regression/calibrated material-harm breach (`revisit_after = evidence_date + 1 year`) or prediction-time-unavailable leakage (`revisit_after = never`) earns `dead`; `inconclusive`/`invalid` carry no Dead Lever lock (Hard Core `INCONCLUSIVE` still blocks qualification).
+- **Historical Ledger**: 134 candidate model levers recorded. 85 logged `dead` levers (85 currently locked under 1-year or permanent moratorium; lifted `inconclusive`/`invalid` rows carry no lock). We maintain an authoritative taxonomy of proven dead levers that must NOT be proposed.
+- **Evaluation Boundary & Season Lifecycle (ADR 0069)**: Develop on 2025-26 with 2024-25 seed. Freeze each Candidate before its single 2024-25 confirmation run with 2023-24 seed; never tune on confirmation. `2026-27` is assigned to `active_validation` (`config/season_lifecycle.json`): zero ideation evidence, tuning, smoke tests, or ablations from `2026-27`; frozen finalist validation & live capture only.
+  - **CRITICAL FOR WEB-BROWSING MODELS**: Do NOT inspect, query, or infer features from `data/archive/2026-27/` or any live 2026-27 performance files in the public repository. All proposals must derive strictly from 2025-26 developmental principles.
 
 ### Your Mission
-Generate an actionable, innovative, and mathematically sound slate of 5 to 7 NEW Candidate Projection Models (or component mechanisms) that can defeat `def_xg_shrink_challenger` under the ADR 0066 Historical Promotion Gate.
+Generate an actionable, innovative, and mathematically sound slate of 5 to 7 NEW Candidate Projection Models (or component mechanisms) that can defeat `def_xg_shrink_challenger` under the ADR 0066 & ADR 0074 Historical Qualification and Promotion Gate.
 
 **Focus Area**: Focus on comprehensive architectural breakthroughs across both participation/minutes ($M_{\text{mins}}$) and event rates conditioned on minutes ($M_{\text{events}}$).
 
 ### Strict Negative Constraints (Cross-Cutting Structural Dead Levers — DO NOT PROPOSE)
 1. **Club 11-Man Mass Conservation** ($\sum_{{\text{{club}}}} p_{{\text{{start}}}} = 11.0$): Rotating squads rotate ~12.5 starting mass across competitions; forcing 11.0 starves elite starters while inflating unplayable bench fodder ($\Delta = -3.14 \dots -4.13$ pts/GW, 0/3 segs).
 2. **Unregularized In-Season Ridge / Direct G/A Refits**: Small-sample cameo hauls cause unregularized regression weights to fluctuate wildly, degrading out-of-sample prediction ($\Delta = -0.96$ pts/GW).
-3. **Relaxing Defender xG Shrinkage** ($K_{{\text{{DEF}}}} < 2400$ pseudo-minutes): Defender xG split-half reliability is $r \approx 0.15$; relaxing shrinkage inflates fluke header noise and induces the Optimizer's Curse ($\Delta = -0.39 \dots -0.84$ pts/GW).
+3. **Relaxing Defender xG Shrinkage** ($K_{{\text{{DEF}}}} < 2400$ pseudo-minutes / small-sample club priors): Defender xG split-half reliability is $r \approx 0.15$; stacking club priors with relaxed shrinkage amplifies club-level small-sample noise ($\Delta = -0.81 \dots -0.84$ pts/GW).
 4. **Bonus Pool Saturation Caps** ($B_{{\max}} \in [1.2, 1.5]$): Compresses the expected return of talisman forwards (Haaland, Salah), distorting captaincy allocation ($\Delta = -0.16 \dots -0.38$ pts/GW).
 5. **Raw / Unshrunk Opponent Matchup Multipliers**: Raw Poisson multipliers or FDR tables drastically over-project returns in green fixtures and breach playable pool bias ($\Delta = -0.68$ pts/GW).
 6. **Static Schedule Congestion Shifts** (e.g. flat $-0.20$ logit on $p_{{\text{{start}}}}$ for $<3.5$ days rest): Penalizes nailed stamina outliers (Bruno Fernandes, Saliba) who play every 3 days without performance decay; failed confirmation ($-0.105$ pts/GW).
@@ -49,7 +45,7 @@ Generate an actionable, innovative, and mathematically sound slate of 5 to 7 NEW
 8. **Latent HMM Participation Modeling**: Discrete role transition matrices are noisy in 38-game samples; destroys minutes MAE guardrails ($\Delta = -0.90 \dots -3.70$ pts/GW).
 9. **Transfer Market Churn / Price Momentum as DNP Hazard**: Casual manager selling reflects lagged sentiment and fixture swings, not manager benching hazard ($\Delta = -0.20 \dots -1.34$ pts/GW).
 10. **Zero-Sum Teammate Absence xG Redistribution**: Sidelined talisman volume is absorbed by tactical shape changes and lower team quality, not linearly captured by remaining teammates ($\Delta = -0.72 \dots -2.28$ pts/GW).
-11. **Empirical Bayes Yellow Card Rates / Venue Card Hazards**: Card rates add noise to baseline expected points without improving lineup discrimination ($\Delta = -0.20 \dots -0.87$ pts/GW).
+11. **Minutes-State & Venue Card Hazards**: Modeling sub-vs-start yellow card rates and home/away booking multipliers degrades discrimination without lifting lineup selection ($\Delta = -0.20 \dots -0.87$ pts/GW, 0/3 segs).
 12. **Defcon Dispersion Mixtures & Beta-Binomial Hit Rates**: Over-dispersion parameter estimation noise degrades defensive points ($\Delta = -0.13 \dots -1.22$ pts/GW).
 13. **Natural Rate Calibration / Slope Flattening**: Addresses elite rate inflation in dev (+0.355) but collapses in confirmation ($-0.449$ pts/GW).
 14. **Goalkeeper Fixture Slot Softmax**: Softmaxing GKP start probabilities per club fixture degrades minutes discrimination ($\Delta = -0.11 \dots -1.21$ pts/GW).
@@ -61,33 +57,29 @@ Screen every proposal against these current ledger mechanisms, including continu
 - **Pooled fit without offsets** (tried as: `B2 pf_pooledfit_nooffs`, result: `combined -0.96 1/3`, locked until 2027-09-28)
 - **Learned correction as Poisson GLM** (tried as: `B1 poisson_unfit_*`, result: `<= +0.51; lam10 FAIL`, locked until 2027-09-28)
 - **Ensemble with component_baseline** (tried as: `B2 ens_P+CB* component_baseline*`, result: `|bias| 0.17-1.36 FAIL`, locked until 2027-09-28)
-- **Equal-weight ensembles of hybrid Candidates** (tried as: `B2 ens_eq_*`, result: `best +1.01 weight-fragile; below single-model winner`, locked until 2027-09-28)
 - **Fixture swing multiplicative (s_att) and additive arms** (tried as: `fixture-swing-candidates`, result: `mult breached easy cap +0.681; additive worse easy bias`, locked until 2027-09-24)
 - **Opponent-relative team Poisson lambda rate multiplier** (tried as: `team-poisson-lambda`, result: `over-predicts easy fixtures`, locked until 2027-09-22)
 - **Uncalibrated Matchup Share** (tried as: `matchup-share-addon`, result: `all-pool worse than neutral`, locked until 2027-09-22)
 - **Terminal archive columns as model inputs** (tried as: `any`, result: `leakage: season-end values in archive features`, permanently locked)
 - **Learned hurdle / direct residual correction on face-value base** (tried as: `smoke b2_res_* (6; history-reconstructed base; no memory)`, result: `all -0.98..-1.57 0/3; prior gain needed cross-GW memory`, locked until 2027-09-28)
 - **Dual-Vector ratios shrunk toward 1.0** (tried as: `untried`, result: `superseded by shipped ADR 0040 (Calibrated Matchup Share); multiplicative scaling failed easy-bias cap (+0.681 vs neutral +0.221) and Jensen CS inflation`, locked until 2027-09-30)
-- **True scoreline Poisson (player share x lambda; CS = e^-lambda_against)** (tried as: `smoke b1_sl_* (6)`, result: `attack half reduces algebraically to Dead opponent rate multiplier (rows void); defence half best +0.491 1/3 P 0.70`, locked until 2027-09-28)
-- **Penalty-taker signal from per90 only** (tried as: `smoke a3_pen_taker_* (6)`, result: `delta +0.0000 0/3; fixture unscaling for derived penalty takers inert on top-11`, locked until 2027-09-28)
 - **Pooled red-card rate (Position x state pooled red rate; player shrink K>=3600; K>=9000; K inf)** (tried as: `smoke crd_02_k3600 crd_02_k9000 crd_02_kinf (3)`, result: `all negative -0.13..-0.26; best crd_02_k9000/kinf -0.126 1/3 boot P 0.355`, locked until 2027-09-29)
 - **Penalty-miss de-noising (Replace noisy per-player penalty miss rate with zero; K3600; K9000; league const)** (tried as: `smoke atk_07_zero atk_07_k3600 atk_07_k9000 atk_07_league_const (4)`, result: `all negative -0.41..-0.43 0/3 boot P <= 0.013; best atk_07_zero -0.409 0/3 P 0.013`, locked until 2027-09-29)
-- **Empirical-Bayes yellow card rate (Rate = (sum w*yc + K_pos*prior)/(sum w*min + K_pos)*90; K_pos 900; 1800; 3600; Method of Moments)** (tried as: `smoke crd_01_k900 crd_01_k1800 crd_01_k3600 crd_01_mom (4)`, result: `all negative -0.51..-0.78 1/3 boot P <= 0.185; best crd_01_k1800 -0.505 1/3 P 0.185`, locked until 2027-09-29)
 - **Club starting mass conservation (sum p_start=11) and vacancy redistribution (capacity-capped and formation-constrained)** (tried as: `smoke pos_cap_k90 pos_cap_k95 pos_cap_shrink form_slot_base form_slot_dnp2 form_slot_pure11 (6)`, result: `all negative -3.14..-4.13 0/3 boot P <= 0.022; Playable Pool Bias exploded 0.65-0.70 vs 0.42; Captaincy Regret regressed 5.26-5.58 vs 4.69`, locked until 2027-10-01)
 - **Club x DEF pooled prior stacked with K=2400 shrinkage (club prior 5 matches; DEF K 1800-2400)** (tried as: `smoke club_def_k1800 club_def_k2400 (2)`, result: `all negative -0.81..-0.84 0/3 segs boot P <= 0.005; club-level small sample noise`, locked until 2027-10-13)
 - **Apex Predator Challenger (Composite ML p_start + start duration + shrunk xG goals + LOO assist finishing with GW1-9 Champion stability and schedule congestion)** (tried as: `apex_predator_challenger`, result: `dev 2025-26 PASS +0.840 2/3 boot P 0.992; confirm 2024-25 FAIL -0.153 1/3 boot P 0.376 (early_mid regression -0.959 < -0.15)`, locked until 2027-10-21)
 - **Price-Stratified Huber-Regularized Continuous-N_eff Causal Panel (price-tier centering, Huber duration, continuous N_eff ramp)** (tried as: `smoke ext_05_* (4 variants)`, result: `dev 2025-26 FAIL: combined -1.004 1/3 segs boot P 0.012; early_mid catastrophic regression -2.643 < -0.15; guardrails failed`, locked until 2027-10-26)
 
-### Active Dead Levers by Subsystem Summary (96 Locked Levers)
-96 candidate levers are currently locked under the 1-year moratorium. Proposals matching any of these archetypes will be rejected:
-- **Participation & Minutes (20 dead levers)**: e.g. Beta-Binomial P(60|state), starter tenure decay, naive nailed-starter multipliers.
-- **Goals & Finishing (19 dead levers)**: e.g. high-K finishing pools ($K \ge 3600$), unsharp xG slope flattening, flat position goal scales.
-- **Key Passes & Assists (14 dead levers)**: e.g. pooled assist finishing offsets, uncalibrated raw xA.
+### Active Dead Levers by Subsystem Summary (85 Locked Levers)
+85 candidate levers are currently locked (`status == dead`) under the 1-year moratorium (`inconclusive`/`invalid` rows carry no lock). Proposals matching any of these locked archetypes will be rejected:
+- **Participation & Minutes (20 dead levers)**: e.g. Beta-Binomial P(60|state), incumbent-return displacement, naive nailed-starter multipliers.
+- **Goals & Finishing (17 dead levers)**: e.g. high-K finishing pools ($K \ge 3600$), unsharp xG slope flattening, flat position goal scales.
+- **Key Passes & Assists (12 dead levers)**: e.g. pooled assist finishing offsets, uncalibrated raw xA.
 - **Goalkeepers & Saves (4 dead levers)**: e.g. club SoT volume x pooled save rate, slot probability softmax.
-- **Defense & Clean Sheets (7 dead levers)**: e.g. defcon venue/opposition pressure, post-link CS inflation, club-pooled per90 GC.
-- **Bonus Points / BPS (11 dead levers)**: e.g. BPS pool saturation caps, softmax temperature retuning.
+- **Defense & Clean Sheets (6 dead levers)**: e.g. defcon venue/opposition pressure, post-link CS inflation, club-pooled per90 GC.
+- **Bonus Points / BPS (9 dead levers)**: e.g. BPS pool saturation caps, softmax temperature retuning.
 - **Budget & Valuation (1 dead levers)**: pricing and budget mechanisms.
-- **Structural & Cross-Cutting (20 dead levers)**: full current list above.
+- **Structural & Cross-Cutting (16 dead levers)**: full current list above.
 
 ### Observed Operational Data Catalog & Permitted Input Covariates
 Every proposed Candidate model must strictly derive from the following verified data sources.
@@ -181,7 +173,7 @@ flowchart TD
     end
     
     Matrix --> Contract["projections/contract.py (ProjectionContract: xP, xP/GW)"]
-    Contract --> Gate["Authoritative Promotion Gate (ADR 0066)\n15-Player £100m Rolling Replay (HiGHS MILP) + MBB (L=5)\nSupporting Screen: £100m 15-player Squad + Formation XI with bench auto-subs"]
+    Contract --> Gate["Authoritative Promotion Gate (ADR 0066)\n15-Player £100m Rolling Replay (HiGHS MILP) + MBB (L=5)\nSupporting Screen: ADR 0064 Constrained Formation XI (£83.5m)"]
     Contract --> Solver["solver/solver.py (HiGHS MILP 5 Strategic Constraints)"]
     Solver --> Output["Transfer Plans (data/solution.json) & Lineup Cards"]
 ```
@@ -260,29 +252,29 @@ $$s(H) = \frac{\sum_{k=0}^{H-1} \delta^k}{\sum_{k=0}^{4} \delta^k}$$
 1. **Hit Friction Buffer**:
    $$\text{Penalty}_{\text{hit}}(w) = 1.8 \cdot s(H) \cdot \text{PaidHits}(w)$$
    Effective hit hurdle: $4.0 + 1.8 \cdot s(H)$ projected points ($5.8$ at $H=5$).
-2. **Starter Expected Minutes Floor**:
-   $$\forall p \in \text{Outfield Starters}, \quad xMins_{p,w} + s^{\text{mins}}_{p,w} \ge 65.0, \quad s^{\text{mins}}_{p,w} \ge 0$$
-   Objective penalty: $-10.0 \cdot s^{\text{mins}}_{p,w}$. Prevents fielding 50-minute high-upside wingers as core starters.
-3. **First-Bench Cover Nailedness**:
-   $$\sum_{p \in \text{Squad}} \mathbb{I}(xMins_{p,w} \ge 65.0) + s^{\text{bench}}_w \ge 12, \quad s^{\text{bench}}_w \ge 0$$
-   Objective penalty: $-1.5 \cdot s^{\text{bench}}_w$. Ensures at least 1 bench outfielder is a guaranteed 65+ minute starter.
+2. **Starter Expected Minutes Risk Ramp (`[35m, 65m]` under ADR 0074; replaces binary `65m` cliff)**:
+   $$\forall p \in \text{Outfield Starters}, \quad r_{\text{start}}(m_{p,w}) = 10.0 \cdot \mathrm{clip}\left(\frac{65.0 - m_{p,w}}{30.0},\, 0.0,\, 1.0\right)$$
+   Zero penalty for $m \ge 65.0$, eliminating the `65m` cliff (`xmins_ramp_width=30.0`) without taxing `65m+` starters.
+3. **First-Bench Cover Soft Nailedness (ADR 0074)**:
+   $$\sum_{p \in \text{Squad}} \mathrm{clip}\left(\frac{m_{p,w} - 35.0}{30.0},\, 0.0,\, 1.0\right) \cdot \text{active}_{p,w} + s^{\text{bench}}_w \ge 12.0, \quad s^{\text{bench}}_w \ge 0$$
+   Objective penalty: $-1.5 \cdot s^{\text{bench}}_w$. Ensures soft bench cover without binary discontinuities.
 4. **Defensive Stack Limiter**:
    $$\forall c \in \text{Clubs}, \quad \sum_{p \in \text{DEF} \cup \text{GKP}, \text{club}(p)=c} x_{p,w} - s^{\text{stack}}_{c,w} \le 2, \quad s^{\text{stack}}_{c,w} \ge 0$$
    Objective penalty: $-1.2 \cdot s^{\text{stack}}_{c,w}$. Prevents triple-defense correlation wipeouts on single match outcomes.
 5. **Goalkeeper Transfer Friction**:
    $$-1.5 \cdot s(H)\text{ pt objective penalty on non-Wildcard/non-Free-Hit GKP transfer-in}.$$
 
-#### Emergency Free Transfer Value (ADR 0065)
-Strategic marginal FT values for post-transfer carried bank states 2-5 (`fts[w + 1]`): `ft_value_list = {"2": 2.0, "3": 1.2, "4": 0.6, "5": 0.2} * s(H)`. First spare FT receives highest emergency value plus weekly holding buffer credit; marginal credits diminish toward the 5-FT cap. Weekly starter/bench/defensive slack penalties and `ft_use_penalty = 0.5` remain unscaled. `unconstrained` and `no_hit` arms clear this schedule.
+#### Emergency Free Transfer Value (ADR 0065, amended #231)
+Strategic marginal FT values for post-transfer carried bank states 2-5 (`fts[w + 1]`): unscaled `ft_value_list = {"2": 2.4, "3": 1.44, "4": 0.72, "5": 0.24}` across $1 \le H \le 10$ with `spare_ft_hold_weight = 0.15` (waived on Wildcard/Free Hit weeks and 5-FT cap-overflow transitions) and `ft_use_penalty = 0.6`. Weekly starter/bench/defensive slack penalties remain unscaled. `unconstrained` and `no_hit` arms clear this schedule.
 
 ---
 
-### 3. The Historical Promotion Gate (ADR 0066 Foundation & ADR 0064 Standards)
+### 3. The Historical Qualification & Promotion Gate (ADR 0066, ADR 0074 & ADR 0064)
 
-A Candidate must pass all criteria across both Development (2025–26, seeded with 2024–25) and Confirmation (2024–25, warm-seeded with 2023–24) seasons:
+A Candidate or frozen Complementary Bundle (`K <= 4`) must pass historical qualification across Development (2025-26, seeded with 2024-25) and Historical Filter Confirmation (2024-25, warm-seeded with 2023-24) seasons, followed by registered `GW15`/`GW30`/`GW38` confirmation on quarantined `2026-27`:
 
 ```python
-# backtesting/promotion.py gate constants
+# backtesting/promotion.py supporting screen constants
 BOOTSTRAP_DRAWS = 20_000
 BOOTSTRAP_BLOCK_GWS = 5  # Non-wrapping Moving Block Bootstrap (L=5)
 BOOTSTRAP_MIN_P = 0.75  # Dev season threshold
@@ -291,8 +283,10 @@ POOLED_BOOTSTRAP_MIN_P = 0.85  # Pooled 2-season stratified threshold
 CHURN_GUARDRAIL_TOL = 0.5  # Max excess squad churn players/GW
 ```
 
-#### Requirement 1: Authoritative Rolling Transfer Plan Net Points Primary (ADR 0066)
-The primary promotion estimand is the **actual cumulative net FPL points** achieved under an independent rolling 6-Gameweek Strategic transfer plan replay (`backtesting/rolling_replay.py`), initialized from the neutral GW1 ownership anchor (15-player £100.0m squad).
+#### Requirement 1: Historical `1-GW` Paired Decision Value & Active Rolling Net Points Primary (ADR 0074 / ADR 0066)
+- **Historical Qualification (`S-1` / `S-2`, ADR 0074):** `1-GW` Common-State Paired Decision Value from Champion's verified causal `pre_state` bank under the `[35m, 65m]` Capped xMins Risk Ramp (`blend50` primary + `Realized >= 0.0` co-check; `S-1` MPES `>= +10.0` pts, `>= 6` nonzero GWs, one-sided `p_sup <= 0.10`; positive sub-MPES `0 < blend50 < +10` levers eligible for `K <= 4` Complementary Bundling with `S-1`-only LOO strictly positive check; `<= 1` frozen candidate/bundle per family on untuned `S-2` `blend50 > 0.0` & `realized >= 0.0`).
+- **Historical Guardrails (`ADR 0074`):** `K=3` Multi-Calendar Rolling Guardrail on both `S-1` and `S-2` (`t_season < -1.50` / `-2.5 SE` `cold_start` / `-2.0 SE` `early_mid`/`late`) and `10` Hard Core (`PASS` required; `INCONCLUSIVE` blocks without `dead` lock) + `5` Micro-Event Tail (`FAIL`-only block) Projection Guards.
+- **Active Season `S` Confirmation (`ADR 0066` / `ADR 0070`):** Actual cumulative Realized Net FPL Points under independent rolling 6-Gameweek Strategic transfer plan replay (`backtesting/rolling_replay.py`, 15-player £100.0m squad from neutral GW1 ownership anchor).
 
 #### Supporting Diagnostic Screen: £100.0m 15-Player Squad + Legal Formation XI Regret (`select_squad_and_formation_xi`)
 Fast single-gameweek diagnostic screen using `select_squad_and_formation_xi`, solved via HiGHS/scipy MILP enforcing:
@@ -301,40 +295,35 @@ Fast single-gameweek diagnostic screen using `select_squad_and_formation_xi`, so
 - Deterministic tie-breaking: `[pred DESC, cost ASC, id ASC]`.
 - Combined Primary Delta: $\bar{\Delta} = \overline{\text{Regret}}_{\text{champ}} - \overline{\text{Regret}}_{\text{cand}} > 0.0$ pts/GW.
 
-#### Requirement 2: Squad Churn Guardrail (Issue #169)
-Rolling top-15 budget-feasible squad churn prevents models from generating thrashing lineups that degrade rolling MILP transfer plans:
-$$\text{Churn}_g = 15 - |\mathcal{S}_g \cap \mathcal{S}_{g-1}|, \quad \overline{\text{Churn}}_{\text{cand}} \le \overline{\text{Churn}}_{\text{champ}} + 0.50 \text{ players/GW}$$
-
-#### Requirement 3: Non-Wrapping Moving Block Bootstrap & Pooled Stratified Gate (Issue #171)
-Evaluates complete blocks of length $L=5$ consecutive gameweeks (spanning 4–6 week fixture swings) with start indices $0 \le s \le n - L$, without boundary wrapping:
-- Dev Season: $P_{\text{dev}}(\bar{\Delta}^* > 0) \ge 0.75$
-- Confirmation Season (warm-seeded): $P_{\text{conf}}(\bar{\Delta}^* > 0) \ge 0.65$
-- Pooled 2-Season Stratified: $P_{\text{pooled}}(\bar{\Delta}^* > 0) \ge 0.85$
-
-#### Requirement 4: $\sqrt{n_s}$-Scaled Seasonal Segment Loss Floors (Issue #172)
-Standardized to uniform stringency ($z \approx -0.25 \times \text{SE}$):
-- `cold_start` ($n=4$): $\Delta_{\text{cold\_start}} \ge -0.25$ pts/GW (max $-1.00$ cumulative pt)
-- `early_mid` ($n=15$): $\Delta_{\text{early\_mid}} \ge -0.15$ pts/GW (max $-2.25$ cumulative pts)
-- `late` ($n=19$): $\Delta_{\text{late}} \ge -0.13$ pts/GW (max $-2.47$ cumulative pts)
-- Active in-season win: $\max(\Delta_{\text{early\_mid}}, \Delta_{\text{late}}) > 0.0$ pts/GW.
-
-#### Requirement 5: Dual-Window Hard Safety Guardrails (Issue #170)
-Evaluated across both full season (38 GWs) and active gameweeks $\mathcal{G}_{\text{active}} = \{g : \max_i |\hat{y}^{\text{cand}}_{i,g} - \hat{y}^{\text{champ}}_{i,g}| > 10^{-6}\}$:
-- **Playable Pool MAE**: $\text{MAE}_{\text{cand}} \le \text{MAE}_{\text{champ}} \times 1.01$
-- **Playable Pool Bias**: $|\text{Bias}_{\text{cand}}| \le |\text{Bias}_{\text{champ}}| + 0.01$
-- **Captaincy Regret**: $\text{CapRegret}_{\text{cand}} \le \text{CapRegret}_{\text{champ}} + 0.15$ pts/GW
-- **Minutes MAE**: $\text{xMinsMAE}_{\text{cand}} \le \text{xMinsMAE}_{\text{champ}} \times 1.01$
-- **Spearman Correlation**: $\rho_{\text{cand}} \ge \rho_{\text{champ}} - 0.005$
+#### Supporting Historical Screens & Legacy Promotion Diagnostics (superseded for `S-1`/`S-2` qualification by ADR 0074 above)
+- **Requirement 2: Squad Churn Guardrail (Issue #169):** Rolling top-15 budget-feasible squad churn prevents models from generating thrashing lineups that degrade rolling MILP transfer plans:
+  $$\text{Churn}_g = 15 - |\mathcal{S}_g \cap \mathcal{S}_{g-1}|, \quad \overline{\text{Churn}}_{\text{cand}} \le \overline{\text{Churn}}_{\text{champ}} + 0.50 \text{ players/GW}$$
+- **Requirement 3: Legacy Non-Wrapping MBB & Pooled Screen (Issue #171; historical diagnostic only — ADR 0074 uses `1-GW` `p_sup <= 0.10` + active `S` `FWER <= 0.05`):** Complete blocks of length $L=5$ consecutive gameweeks ($0 \le s \le n - L$):
+  - Dev Season: $P_{\text{dev}}(\bar{\Delta}^* > 0) \ge 0.75$
+  - Confirmation Season (warm-seeded): $P_{\text{conf}}(\bar{\Delta}^* > 0) \ge 0.65$
+  - Pooled 2-Season Stratified: $P_{\text{pooled}}(\bar{\Delta}^* > 0) \ge 0.85$
+- **Requirement 4: Legacy $\sqrt{n_s}$-Scaled Segment Floors (Issue #172; superseded for historical qualification by ADR 0074 `K=3` data-driven guardrail):**
+  - `cold_start` ($n=4$): $\Delta_{\text{cold\_start}} \ge -0.25$ pts/GW (max $-1.00$ cumulative pt)
+  - `early_mid` ($n=15$): $\Delta_{\text{early\_mid}} \ge -0.15$ pts/GW (max $-2.25$ cumulative pts)
+  - `late` ($n=19$): $\Delta_{\text{late}} \ge -0.13$ pts/GW (max $-2.47$ cumulative pts)
+  - Active in-season win: $\max(\Delta_{\text{early\_mid}}, \Delta_{\text{late}}) > 0.0$ pts/GW.
+- **Requirement 5: Supporting Dual-Window Playable-Pool Screen (Issue #170; superseded for historical qualification by ADR 0074 10 Hard Core / 5 Micro-Event Tail Guard Tiers):**
+  Evaluated across both full season (38 GWs) and active gameweeks $\mathcal{G}_{\text{active}} = \{g : \max_i |\hat{y}^{\text{cand}}_{i,g} - \hat{y}^{\text{champ}}_{i,g}| > 10^{-6}\}$:
+  - **Playable Pool MAE**: $\text{MAE}_{\text{cand}} \le \text{MAE}_{\text{champ}} \times 1.01$
+  - **Playable Pool Bias**: $|\text{Bias}_{\text{cand}}| \le |\text{Bias}_{\text{champ}}| + 0.01$
+  - **Captaincy Regret**: $\text{CapRegret}_{\text{cand}} \le \text{CapRegret}_{\text{champ}} + 0.15$ pts/GW
+  - **Minutes MAE**: $\text{xMinsMAE}_{\text{cand}} \le \text{xMinsMAE}_{\text{champ}} \times 1.01$
+  - **Spearman Correlation**: $\rho_{\text{cand}} \ge \rho_{\text{champ}} - 0.005$
 
 ---
 
-### 4. Verified Dead-Lever Archetypes (from 120 Historical Trials)
+### 4. Verified Dead-Lever Archetypes (from 134 Historical Trials)
 
 | Archetype ID | Tested Hypotheses | Empirical Fate | Mathematical Cause of Failure |
 |---|---|---|---|
 | **ARCH-01** | Club 11-Man Mass Conservation ($\sum p_{\text{start}} = 11.0$) | Dev $\Delta = -3.14 \dots -4.13$, 0/3 segs. | Pep/Arteta squads rotate ~12.5 starting mass across competitions; forcing 11.0 starves elite assets while inflating unplayable bench fodder. |
 | **ARCH-02** | In-Season Unregularized Ridge / Direct G/A Refits | Dev $\Delta = -0.13 \dots -1.41$, bias up. | Small-sample cameo hauls cause regression weights to fluctuate wildly; explodes out-of-sample prediction error. |
-| **ARCH-03** | Relaxing Defender xG Shrinkage ($K < 2400$) | Dev $\Delta = -0.39 \dots -0.84$, 0/3 segs. | Defender attacking split-half reliability is $r \approx 0.15$. Relaxing shrinkage causes optimizer to bench reliable mids for fluke-scoring center backs. |
+| **ARCH-03** | Relaxing Defender xG Shrinkage ($K < 2400$) & Club Prior Stacking | Dev $\Delta = -0.81 \dots -0.84$, 0/3 segs, $P \le 0.005$. | Defender attacking split-half reliability is $r \approx 0.15$; club priors on relaxed $K$ amplify small-sample noise. |
 | **ARCH-04** | Bonus Pool Saturation ($B_{\max} \in [1.2, 1.5]$) | Dev $\Delta = -0.16 \dots -0.38$, boot $P \le 0.37$. | Cap compresses expected return of talisman forwards (Haaland/Salah), distorting captaincy allocation. |
 | **ARCH-05** | Raw / Unshrunk Opponent Matchup Multipliers | Dev $\Delta = -0.68$, Easy bias $+0.75$. | Jensen's inequality and over-dispersion cause multiplicative swings to drastically over-project returns in green fixtures. |
 | **ARCH-06** | Static Schedule Congestion Logit Shifts (-0.20 logit) | Dev $+0.063$, Confirmation $-0.105$. | Flat shifts misclassify nailed stamina outliers (Bruno Fernandes, Saliba) who play 90 mins every 3 days without decay. |
@@ -342,7 +331,7 @@ Evaluated across both full season (38 GWs) and active gameweeks $\mathcal{G}_{\t
 | **ARCH-08** | Step-Function Early ML Activation (GW8–12) | Confirm $\Delta = -2.28$, $P_{\text{pooled}} = 0.000$. | Early ML without sufficient panel samples distorts captaincy allocation and causes catastrophic early-mid collapse. |
 | **ARCH-09** | Transfer Churn / Price Velocity as DNP Hazard | Dev $\Delta = -0.20 \dots -1.34$. | Casual manager selling activity reflects lagged sentiment and fixture swings, not manager benching hazard. |
 | **ARCH-10** | Teammate Absence Share Redistribution | Dev $\Delta = -0.72 \dots -2.28$. | Sidelined talisman volume is absorbed by tactical shape changes and lower team quality, not linearly captured by teammates. |
-| **ARCH-11** | Empirical Bayes Yellow Card Rates / Multipliers | Dev $\Delta = -0.20 \dots -0.87$, 0/3 segs. | Booking noise degrades point discrimination without improving lineup selection. |
+| **ARCH-11** | Minutes-State & Venue Card Hazards | Dev $\Delta = -0.20 \dots -0.87$, 0/3 segs, $P \le 0.024$. | Sub-vs-start and venue booking multipliers degrade discrimination without improving lineup selection. |
 | **ARCH-12** | Defcon Over-Dispersion Mixtures & Beta-Binomial | Dev $\Delta = -0.13 \dots -1.22$, 0/3 segs. | Parametric mixture fitting on sparse defensive event counts introduces high estimation variance. |
 | **ARCH-13** | Natural Rate Slope / Untrimmed Low-xG Calibration | Dev PASS $+0.355$, Conf FAIL $-0.449$. | Rate adjustments on elite assets fail to replicate out-of-sample across different seasonal scoring baselines. |
 

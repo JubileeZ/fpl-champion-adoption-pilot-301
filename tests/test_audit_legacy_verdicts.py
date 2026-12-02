@@ -45,6 +45,31 @@ def test_classify_legacy_row_open() -> None:
     assert audited.reopening_proposal_status == "none"
 
 
+def test_classify_legacy_row_historically_qualified_inconclusive_and_invalid() -> None:
+    base = {
+        "tried_as": "cand_x",
+        "baseline": "champ",
+        "result": "recorded outcome",
+        "evidence_date": "2026-11-28",
+        "revisit_after": "",
+        "evidence_path": "path/to/evidence.csv",
+    }
+    qualified = classify_legacy_row({**base, "status": "historically_qualified", "lever": "Qualified lever"}, 1)
+    assert qualified.audit_verdict == "pass"
+    assert qualified.audit_category == "historically_qualified"
+    assert qualified.reopening_proposal_status == "none"
+
+    inconclusive = classify_legacy_row({**base, "status": "inconclusive", "lever": "Inconclusive lever"}, 2)
+    assert inconclusive.audit_verdict == "inconclusive"
+    assert inconclusive.audit_category == "unsupported_inference"
+    assert inconclusive.reopening_proposal_status == "none"
+
+    invalid = classify_legacy_row({**base, "status": "invalid", "lever": "Invalid lever"}, 3)
+    assert invalid.audit_verdict == "invalid"
+    assert invalid.audit_category == "execution_defect"
+    assert invalid.reopening_proposal_status == "none"
+
+
 def test_classify_legacy_row_dead_fail() -> None:
     row = {
         "status": "dead",
@@ -99,11 +124,13 @@ def test_classify_legacy_row_dead_noise() -> None:
 def test_audit_all_legacy_records_matches_ledger_counts() -> None:
     ledger_path = Path("docs/research/candidate-ledger/candidate_ledger.csv")
     rows = audit_all_legacy_records(ledger_path)
-    assert len(rows) >= 104
-    # All dead rows must have locked_dead_lever status
+    assert len(rows) >= 134
     for r in rows:
+        assert "Unrecognized status" not in r.audit_notes
         if r.status == "dead":
             assert r.reopening_proposal_status == "locked_dead_lever"
+        else:
+            assert r.reopening_proposal_status == "none"
 
 
 def test_generate_audit_companion_artifacts(tmp_path: Path) -> None:
