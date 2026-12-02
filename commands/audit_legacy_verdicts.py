@@ -24,6 +24,7 @@ AuditCategory = Literal[
     "missing_evidence",
     "unsupported_inference",
     "shipped_accepted",
+    "historically_qualified",
 ]
 AuditConfidence = Literal["high", "medium", "low"]
 ReopeningStatus = Literal["none", "proposed_for_reopening", "locked_dead_lever"]
@@ -71,6 +72,27 @@ def classify_legacy_row(row: dict[str, str], index: int) -> LegacyAuditRow:
         conf: AuditConfidence = "high"
         reopen: ReopeningStatus = "none"
         notes = "Shipped candidate; verified historical baseline adoption."
+
+    elif status == "historically_qualified":
+        verdict = "pass"
+        category = "historically_qualified"
+        conf = "high"
+        reopen = "none"
+        notes = "Historically qualified candidate or bundle; passed full applicable historical evaluation."
+
+    elif status == "inconclusive":
+        verdict = "inconclusive"
+        category = "unsupported_inference"
+        conf = "high"
+        reopen = "none"
+        notes = "Inconclusive outcome without demonstrated harm; no Dead Lever lock."
+
+    elif status == "invalid":
+        verdict = "invalid"
+        category = "execution_defect"
+        conf = "high"
+        reopen = "none"
+        notes = "Invalid execution or inert implementation; no Dead Lever lock."
 
     elif status == "blocked":
         verdict = "invalid"
@@ -219,7 +241,7 @@ def generate_audit_markdown_report(rows: list[LegacyAuditRow], out_path: Path | 
         "",
         "## Method",
         "",
-        "Classify recorded attempts against 4-verdict taxonomy (`pass`, `fail`, `inconclusive`, `invalid`) and 5 audit categories (`shipped_accepted`, `valid_negative`, `execution_defect`, `missing_evidence`, `unsupported_inference`). Maintain strict fail-closed Dead Lever lock policy.",
+        "Classify recorded attempts against 4-verdict taxonomy (`pass`, `fail`, `inconclusive`, `invalid`) and 6 audit categories (`shipped_accepted`, `historically_qualified`, `valid_negative`, `execution_defect`, `missing_evidence`, `unsupported_inference`). Maintain strict fail-closed Dead Lever lock policy.",
         "",
         "## Findings",
         "",
@@ -235,6 +257,7 @@ def generate_audit_markdown_report(rows: list[LegacyAuditRow], out_path: Path | 
         "### Breakdown by Audit Category",
         "",
         f"- `shipped_accepted`: {by_category.get('shipped_accepted', 0)}",
+        f"- `historically_qualified`: {by_category.get('historically_qualified', 0)}",
         f"- `valid_negative`: {by_category.get('valid_negative', 0)}",
         f"- `execution_defect`: {by_category.get('execution_defect', 0)}",
         f"- `missing_evidence`: {by_category.get('missing_evidence', 0)}",

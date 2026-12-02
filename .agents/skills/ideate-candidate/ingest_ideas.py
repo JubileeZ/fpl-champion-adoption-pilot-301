@@ -70,7 +70,7 @@ DEAD_LEVER_KEYWORDS: list[tuple[set[str], str]] = [
     ({"step", "early", "ml"}, "ARCH-08: Step-function early ML activation"),
     ({"transfer", "churn", "dnp"}, "ARCH-09: Transfer churn / price momentum hazard"),
     ({"absence", "redistribution"}, "ARCH-10: Teammate absence share redistribution"),
-    ({"yellow", "card", "bayes"}, "ARCH-11: Empirical Bayes yellow card rates"),
+    ({"venue", "card", "hazard"}, "ARCH-11: Minutes-state and venue card hazards"),
     ({"defcon", "dispersion"}, "ARCH-12: Defcon over-dispersion mixture"),
     ({"defcon", "beta"}, "ARCH-12: Defcon beta-binomial hit rate"),
     ({"natural", "rate", "unsharp"}, "ARCH-13: Natural rate calibration"),
@@ -88,15 +88,17 @@ _SECTION_STOP = (
 )
 
 
-def load_dead_levers(today: str | None = None) -> list[str]:
-    if not LEDGER_PATH.exists():
+def load_dead_levers(today: str | None = None, ledger_path: Path = LEDGER_PATH) -> list[str]:
+    if not ledger_path.exists():
         return []
     try:
-        df = pd.read_csv(LEDGER_PATH, dtype=str, keep_default_na=False)
+        df = pd.read_csv(ledger_path, dtype=str, keep_default_na=False)
         dead = df[df["status"] == "dead"].copy()
+        if dead.empty:
+            return []
         if today is None:
             today = date.today().isoformat()
-        active = dead[dead["revisit_after"].apply(lambda r: r == "never" or str(r) > today)]
+        active = dead[dead["revisit_after"].apply(lambda r: str(r).strip().lower() == "never" or str(r).strip() > today)]
         return active["lever"].dropna().tolist()
     except Exception:
         return []
@@ -398,13 +400,14 @@ def ingest_file(
     input_path: Path,
     queue_path: Path = QUEUE_PATH,
     ideas_dir: Path | None = None,
+    ledger_path: Path = LEDGER_PATH,
 ) -> int:
     if not input_path.exists():
         print(f"Error: input file {input_path} does not exist", file=sys.stderr)
         return 1
 
     content = input_path.read_text(encoding="utf-8")
-    dead_levers = load_dead_levers()
+    dead_levers = load_dead_levers(ledger_path=ledger_path)
 
     if ideas_dir is None:
         ideas_dir = queue_path.parent / "ideas"

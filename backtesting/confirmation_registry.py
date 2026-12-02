@@ -392,18 +392,23 @@ class ConfirmationRegistry:
                 revisit_str = row.get("revisit_after", "").strip()
                 if not revisit_str:
                     continue
-                try:
-                    revisit_date = date.fromisoformat(revisit_str)
-                except ValueError:
-                    continue
+                if revisit_str.lower() == "never":
+                    is_locked = True
+                else:
+                    try:
+                        revisit_date = date.fromisoformat(revisit_str)
+                    except ValueError:
+                        continue
+                    is_locked = today < revisit_date
 
-                if today < revisit_date:
+                if is_locked:
                     tried_as = [item.strip().lower() for item in row.get("tried_as", "").split()]
                     row_lever = row.get("lever", "").lower().strip()
                     if cand_lower in tried_as or cand_lower == row_lever or (lever_lower and lever_lower in row_lever):
+                        lock_desc = "permanently locked (revisit_after=never)" if revisit_str.lower() == "never" else f"locked until {revisit_str}"
                         raise DeadLeverViolationError(
                             f"Candidate '{candidate_name}' matches active Dead Lever '{row.get('lever')}' "
-                            f"locked until {revisit_str}. Reopening requires explicit user authorization."
+                            f"{lock_desc}. Reopening requires explicit user authorization."
                         )
 
     def register_finalist(

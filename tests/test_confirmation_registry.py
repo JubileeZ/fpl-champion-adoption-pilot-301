@@ -245,7 +245,7 @@ def test_sealed_data_protection(tmp_path: Path) -> None:
 
 
 def test_dead_lever_moratorium_enforcement(tmp_path: Path) -> None:
-    """Verify candidate matching an active Dead Lever is blocked from confirmation registration."""
+    """Verify dated & permanent Dead Levers block while inconclusive/invalid/expired/qualified pass."""
     reg_file = tmp_path / "registry.jsonl"
     ledger = _make_dummy_ledger(tmp_path)
     registry = ConfirmationRegistry(reg_file)
@@ -261,6 +261,73 @@ def test_dead_lever_moratorium_enforcement(tmp_path: Path) -> None:
             protocol_hash="3" * 64,
             ledger_csv_path=ledger,
         )
+
+    multi_ledger = tmp_path / "multi_status_ledger.csv"
+    multi_ledger.write_text(
+        "\n".join(
+            [
+                "status,lever,tried_as,baseline,result,evidence_date,revisit_after,evidence_path",
+                "dead,Terminal archive columns as model inputs,leakage_model,-,leakage,2026-09-28,never,path/a",
+                "dead,Expired lever,expired_cand,champ,old fail,2019-01-01,2020-01-01,path/b",
+                "inconclusive,Lifted inconclusive lever,inc_cand,champ,ci spans zero,2026-11-28,,path/c",
+                "invalid,Lifted invalid lever,inv_cand,champ,inert zero,2026-09-28,,path/d",
+                "open,Open lever,open_cand,champ,dev pass,2026-11-28,,path/e",
+                "historically_qualified,Qualified lever,qual_cand,champ,s1+s2 pass,2026-11-28,,path/f",
+                "shipped,Shipped lever,ship_cand,champ,adopted,2026-09-28,,path/g",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DeadLeverViolationError, match="revisit_after=never"):
+        registry.register_finalist(
+            candidate_name="leakage_model",
+            champion_name="champ",
+            mechanism_family="leak_fam",
+            model_source_hash="1" * 64,
+            parameters_hash="2" * 64,
+            dev_selection_record_ref="dev",
+            protocol_hash="3" * 64,
+            ledger_csv_path=multi_ledger,
+        )
+    with pytest.raises(DeadLeverViolationError, match="permanently locked"):
+        registry.register_finalist(
+            candidate_name="custom_name",
+            champion_name="champ",
+            mechanism_family="leak_fam2",
+            model_source_hash="1" * 64,
+            parameters_hash="2" * 64,
+            dev_selection_record_ref="dev",
+            protocol_hash="3" * 64,
+            candidate_lever_description="terminal archive columns",
+            ledger_csv_path=multi_ledger,
+        )
+
+    for idx, (cand, desc, csv_path) in enumerate(
+        [
+            ("expired_cand", "Expired lever", multi_ledger),
+            ("inc_cand", "Lifted inconclusive lever", multi_ledger),
+            ("inv_cand", "Lifted invalid lever", multi_ledger),
+            ("open_cand", "Open lever", multi_ledger),
+            ("qual_cand", "Qualified lever", multi_ledger),
+            ("ship_cand", "Shipped lever", multi_ledger),
+            ("m1_gkp_solo", "Pure-history discrete club GKP", Path("docs/research/candidate-ledger/candidate_ledger.csv")),
+            ("ext_01_1_a10", "Within-player xGC-minus-GC", Path("docs/research/candidate-ledger/candidate_ledger.csv")),
+        ]
+    ):
+        reg = registry.register_finalist(
+            candidate_name=cand,
+            champion_name="champ",
+            mechanism_family=f"allowed_fam_{idx}",
+            model_source_hash=str(idx) * 64,
+            parameters_hash="2" * 64,
+            dev_selection_record_ref="dev",
+            protocol_hash="3" * 64,
+            candidate_lever_description=desc,
+            ledger_csv_path=csv_path,
+        )
+        assert reg.status == "registered"
 
 
 def test_stopping_rule_incomplete_schedule_rejection(tmp_path: Path) -> None:

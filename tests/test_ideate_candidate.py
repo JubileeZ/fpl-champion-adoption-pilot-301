@@ -515,5 +515,88 @@ def test_ingest_blocks_unsupported_inputs(tmp_path: Path) -> None:
     assert "Blocked by Operational Data Catalog" in dossier_content
 
 
+def test_ledger_filtering_excludes_inconclusive_invalid_and_keeps_never_locks(tmp_path: Path) -> None:
+    gen = _load_skill_module("generate_prompt", "generate_prompt.py")
+    ingest = _load_skill_module("ingest_ideas", "ingest_ideas.py")
+
+    synthetic_ledger = tmp_path / "synthetic_ledger.csv"
+    synthetic_ledger.write_text(
+        "\n".join(
+            [
+                "status,lever,tried_as,baseline,result,evidence_date,revisit_after,evidence_path",
+                "dead,Permanent leakage oracle column,leak_v1,-,leakage,2026-09-28,never,docs/a.md",
+                "dead,Dated regression omega mechanism,omega_v1,champ,harm breach,2026-11-24,2099-11-24,docs/b.md",
+                "dead,Expired regression theta mechanism,theta_v1,champ,expired fail,2020-01-01,2021-01-01,docs/c.md",
+                "inconclusive,Lifted alpha concession signal,alpha_v1,champ,ci spans zero,2026-11-22,,docs/d.md",
+                "invalid,Lifted beta inert signal,beta_v1,champ,inert zero,2026-09-28,,docs/e.md",
+                "open,Open gamma signal,gamma_v1,champ,dev pool,2026-11-28,,docs/f.md",
+                "historically_qualified,Qualified delta signal,delta_v1,champ,s1+s2 pass,2026-11-28,,docs/g.md",
+                "shipped,Shipped epsilon signal,epsilon_v1,champ,adopted,2026-09-28,,docs/h.md",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    active_gen = gen.load_active_dead_levers(today="2026-12-03", ledger_path=synthetic_ledger)
+    assert [row["tried_as"] for row in active_gen] == ["leak_v1", "omega_v1"]
+
+    active_ingest = ingest.load_dead_levers(today="2026-12-03", ledger_path=synthetic_ledger)
+    assert active_ingest == ["Permanent leakage oracle column", "Dated regression omega mechanism"]
+
+    live_active = gen.load_active_dead_levers(today="2026-12-03")
+    live_tried_as = " ".join(row["tried_as"] for row in live_active)
+    assert "m1_gkp_solo" not in live_tried_as
+    assert "EXT-01_1" not in live_tried_as
+    assert "static_goals_a" in live_tried_as
+    assert "component_score_head" in live_tried_as
+    assert any(row["revisit_after"] == "never" for row in live_active)
+
+    response_file = tmp_path / "response_six_status.md"
+    response_file.write_text(
+        "\n".join(
+            [
+                "### Candidate 1: Alpha Concession Revisit Hypothesis",
+                "1. **Concept & Football Hypothesis**: Lifted alpha concession signal test.",
+                "3. **Decoupled Architecture Placement**: `xp_clean_sheets`",
+                "8. **Point-in-Time Feature Requirements**: `features.position_id`; `history.minutes`",
+                "",
+                "### Candidate 2: Permanent Leakage Oracle Copy",
+                "1. **Concept & Football Hypothesis**: Permanent leakage oracle column copy.",
+                "3. **Decoupled Architecture Placement**: `xp_goals`",
+                "8. **Point-in-Time Feature Requirements**: `features.position_id`; `history.minutes`",
+                "",
+                "### Candidate 3: Empirical Bayes Yellow Card Prior",
+                "1. **Concept & Football Hypothesis**: Empirical Bayes yellow card rate check.",
+                "3. **Decoupled Architecture Placement**: `xp_goals`",
+                "8. **Point-in-Time Feature Requirements**: `features.position_id`; `history.minutes`",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    queue_file = tmp_path / "queue.csv"
+    rc = ingest.ingest_file(
+        response_file,
+        queue_path=queue_file,
+        ideas_dir=tmp_path / "ideas",
+        ledger_path=synthetic_ledger,
+    )
+    assert rc == 0
+    qdf = pd.read_csv(queue_file)
+    assert qdf.loc[0, "status"] == "untested"
+    assert qdf.loc[1, "status"] == "dead-match"
+    assert qdf.loc[2, "status"] == "untested"
+
+
+def test_prompt_syncs_adr0074_and_six_status_ledger_schema() -> None:
+    gen = _load_skill_module("generate_prompt", "generate_prompt.py")
+    md = gen.build_prompt_markdown("general")
+    assert "Capped xMins Risk Ramp" in md
+    assert "1-GW Common-State Paired Decision Value" in md
+    assert "Complementary Bundling" in md
+    for status_name in ("open", "historically_qualified", "shipped", "dead", "inconclusive", "invalid"):
+        assert status_name in md
+
+
 
 

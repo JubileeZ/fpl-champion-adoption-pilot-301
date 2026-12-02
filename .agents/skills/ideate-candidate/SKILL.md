@@ -5,7 +5,7 @@ description: Generates point-in-time candidate ideation prompts for frontier lan
 
 # Ideate Candidate
 
-Orchestrates external frontier model ideation for FPL projection candidates. Dynamically constructs point-in-time prompt briefs reflecting current Champion state, ADR 0066 backtesting and promotion foundation standards, and the Candidate Ledger. Ingests structured proposals directly into the primary work queue for [`explore-candidate`](../explore-candidate/SKILL.md).
+Orchestrates external frontier model ideation for FPL projection candidates. Dynamically constructs point-in-time prompt briefs reflecting current Champion state, ADR 0066 & ADR 0074 historical qualification standards (including the `[35m, 65m]` Capped xMins Risk Ramp, `1-GW` Common-State Paired Decision Value, `K=3` Multi-Calendar Rolling Guardrail, `10/5` Projection Guard Tiers, and Complementary Bundling), and the 6-status Candidate Ledger (`open`, `historically_qualified`, `shipped`, `dead`, `inconclusive`, `invalid`). Ingests structured proposals directly into the primary work queue for [`explore-candidate`](../explore-candidate/SKILL.md).
 
 ## Quickstart
 
@@ -34,8 +34,8 @@ uv run python .agents/skills/ideate-candidate/ingest_ideas.py path/to/external_r
 
 Run `generate_prompt.py` to assemble fresh prompt reflecting active repo reality:
 - Active Champion from `config/model_selection.json`
-- Active dead levers dynamically filtered from `docs/research/candidate-ledger/candidate_ledger.csv` by subsystem focus area (`revisit_after > today` or `never`), enforcing 1-year retest moratorium
-- Promotion Gate standards from `backtesting/rolling_replay.py` and `backtesting/evidence_statistics.py` (ADR 0066: actual rolling transfer plan net score primary on 15-player £100.0m squad, paired non-wrapping MBB $L=5$ with $\text{FWER} \le 0.05$, substantive projection non-inferiority guards, and £100.0m 15-player Squad + Formation XI with bench auto-subs supporting screen)
+- Active dead levers dynamically filtered strictly by `status == "dead"` from `docs/research/candidate-ledger/candidate_ledger.csv` by subsystem focus area (`revisit_after > today` or `never`), enforcing the 1-year retest moratorium (`inconclusive` and `invalid` carry no Dead Lever lock)
+- Historical Qualification & Promotion Gate standards from `ADR 0066`, `ADR 0074`, `backtesting/rolling_replay.py`, and `backtesting/evidence_statistics.py`: `1-GW` Common-State Paired Decision Value under the `[35m, 65m]` Capped xMins Risk Ramp (`50/50 Blended` primary + `Realized >= 0` co-check; `S-1` MPES `>= +10.0`, `>= 6` nonzero GWs, `p_sup <= 0.10`; single untuned `S-2` look; `K=3` Multi-Calendar Rolling Guardrail; `10` Hard Core `PASS` / `5` Micro-Event Tail `FAIL`-only guard tiers; Complementary Bundling `K <= 4`; active `S` confirmation on independent rolling **Realized** net points with paired non-wrapping MBB $L=5$ & $\text{FWER} \le 0.05$)
 
 Supported `--focus` modes:
 - `general`: Comprehensive architectural sweep across minutes and event rates, with cross-cutting structural dead levers and active dead summary counts.
@@ -67,7 +67,7 @@ Prompt characteristics:
 Paste raw model response directly into conversation chat. Handling:
 1. Parse 9 candidate sections and hyperparameter grids.
 2. Validate input covariates against the Operational Data Catalog (`features.<col>` and `history.<col>`), flagging unobserved telemetry as `status: blocked`.
-3. Check against `candidate_ledger.csv` active dead levers (tagging `dead-match` when matching known archetypes).
+3. Check against `candidate_ledger.csv` active `dead` levers only (`status == "dead"` with `revisit_after > today` or `never`, tagging `dead-match` when matching locked archetypes; `inconclusive` and `invalid` rows are not locked).
 4. Auto-scaffold Python code skeletons if Section 9 omitted.
 5. Atomically dual-write markdown dossiers to [`docs/research/candidate-ideation/ideas/<idea_id>-<slug>.md`](docs/research/candidate-ideation/ideas/).
 6. Append rows (`status: untested`, `status: dead-match`, or `status: blocked`) to [`docs/research/candidate-ideation/idea_queue.csv`](docs/research/candidate-ideation/idea_queue.csv).
