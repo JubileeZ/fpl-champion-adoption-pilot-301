@@ -53,6 +53,8 @@ from solver.scenarios import (
     DEFAULT_STRATEGIC_SPARE_FT_HOLD_WEIGHT,
     effective_horizon_scale,
 )
+from solver import xmins_risk
+from solver.xmins_risk import DEFAULT_XMINS_RAMP_WIDTH
 
 DEFAULT_HORIZON: int = 6
 
@@ -443,8 +445,15 @@ def replay_solver_identity(solve_fn: Callable[..., Any]) -> str:
         "solver_version": highspy.Highs().version(),
         "deterministic_options": {"threads": 1, "random_seed": 42, "mip_rel_gap": 0.0},
     }
-    return _content_hash({"module": solve_fn.__module__, "name": solve_fn.__qualname__,
-                          "source": Path(inspect.getfile(solve_fn)).read_bytes().hex(), "runtime": runtime})
+    payload: dict[str, Any] = {
+        "module": solve_fn.__module__,
+        "name": solve_fn.__qualname__,
+        "source": Path(inspect.getfile(solve_fn)).read_bytes().hex(),
+        "runtime": runtime,
+    }
+    if solve_fn.__module__ == "backtesting.native_transfer_solver":
+        payload["xmins_risk_source"] = Path(inspect.getfile(xmins_risk)).read_bytes().hex()
+    return _content_hash(payload)
 
 
 def validate_solver_certificate_consistency(cert: SolverCertificate) -> None:
@@ -561,6 +570,7 @@ def get_strategic_replay_options(
         "spare_ft_hold_weight": DEFAULT_STRATEGIC_SPARE_FT_HOLD_WEIGHT,
         "starter_xmins_floor": 65.0,
         "starter_xmins_penalty": 10.0,
+        "xmins_ramp_width": DEFAULT_XMINS_RAMP_WIDTH,
         "bench_cover_min": 12,
         "bench_cover_xmins": 65.0,
         "bench_cover_penalty": 1.5,

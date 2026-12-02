@@ -12,7 +12,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Mapping, cast
 
 import highspy
 import numpy as np
@@ -23,6 +23,11 @@ from solver.planning import chip_set_for_gw
 from solver.scenarios import DEFAULT_STRATEGIC_SPARE_FT_HOLD_WEIGHT
 from solver.utils import cached_request, get_random_id, load_solver_static
 from solver.vendor import UPSTREAM_COMMIT
+from solver.xmins_risk import (
+    DEFAULT_XMINS_RAMP_WIDTH,
+    bench_cover_contribution,
+    outfield_starter_risk_penalty,
+)
 
 _HIGHS_THREAD_LOCK = threading.Lock()
 _LAST_HIGHS_THREADS: int | None = None
@@ -52,7 +57,7 @@ def _resolve_chip_limits(
     return resolved
 
 
-def _is_strategic_solver_options(options: dict[str, Any]) -> bool:
+def _is_strategic_solver_options(options: Mapping[str, Any]) -> bool:
     strategic_opts = dict(options.get("strategic_options") or {})
     return bool(
         options.get("strategic_mode", False)
@@ -62,12 +67,27 @@ def _is_strategic_solver_options(options: dict[str, Any]) -> bool:
             for k in (
                 "hit_friction",
                 "starter_xmins_floor",
+                "xmins_ramp_width",
                 "bench_cover_min",
                 "def_stack_cap",
                 "gk_transfer_friction",
             )
         )
     )
+
+
+def _resolve_strategic_param(
+    options: Mapping[str, Any],
+    strategic_opts: Mapping[str, Any],
+    key: str,
+    default: float | int,
+) -> float | int:
+    val = options.get(key)
+    if val is None:
+        val = strategic_opts.get(key)
+    if val is None:
+        val = default
+    return int(val) if isinstance(default, int) and not isinstance(default, bool) else float(val)
 
 
 def _exact_k_domination_prune(
@@ -115,20 +135,51 @@ def _exact_k_domination_prune(
 
     strategic = _is_strategic_solver_options(options)
     sopts = dict(options.get("strategic_options") or {})
-    starter_floor = float(options.get("starter_xmins_floor", sopts.get("starter_xmins_floor", 65.0 if strategic else 0.0)) or 0.0)
-    starter_pen = float(options.get("starter_xmins_penalty", sopts.get("starter_xmins_penalty", 10.0 if strategic else 0.0)) or 0.0)
-    bench_xmins = float(options.get("bench_cover_xmins", sopts.get("bench_cover_xmins", 65.0 if strategic else 0.0)) or 0.0)
-    bench_pen = float(options.get("bench_cover_penalty", sopts.get("bench_cover_penalty", 1.5 if strategic else 0.0)) or 0.0)
-    check_floor = strategic and starter_pen > 0
-    check_bcover = strategic and bench_pen > 0 and int(options.get("bench_cover_min", sopts.get("bench_cover_min", 12)) or 0) > 0
+    starter_floor = float(_resolve_strategic_param(options, sopts, "starter_xmins_floor", 65.0 if strategic else 0.0))
+    starter_pen = float(_resolve_strategic_param(options, sopts, "starter_xmins_penalty", 10.0 if strategic else 0.0))
+    ramp_width = max(
+        0.0,
+        float(_resolve_strategic_param(options, sopts, "xmins_ramp_width", DEFAULT_XMINS_RAMP_WIDTH if strategic else 0.0)),
+    )
+    bench_xmins = float(_resolve_strategic_param(options, sopts, "bench_cover_xmins", 65.0 if strategic else 0.0))
+    bench_pen = float(_resolve_strategic_param(options, sopts, "bench_cover_penalty", 1.5 if strategic else 0.0))
+    bench_min = int(_resolve_strategic_param(options, sopts, "bench_cover_min", 12 if strategic else 0))
+    check_floor = strategic and starter_pen > 0.0
+    check_bcover = strategic and bench_pen > 0.0 and bench_min > 0
 
     players = merged_data.index.to_list()
     player_type = merged_data["element_type"].to_dict()
     team_map = merged_data["name"].to_dict()
     pts = {p: tuple(float(merged_data.at[p, f"{w}_Pts"]) for w in gws) for p in players}
     mins = {p: tuple(float(merged_data.at[p, f"{w}_xMins"]) for w in gws) for p in players}
-    floor_vec = {p: tuple(1 if m >= starter_floor else 0 for m in mins[p]) for p in players} if check_floor else {}
-    bcover_vec = {p: tuple(1 if m >= bench_xmins else 0 for m in mins[p]) for p in players} if check_bcover else {}
+    floor_pen_vec = (
+        {
+            p: tuple(
+                outfield_starter_risk_penalty(
+                    m,
+                    floor=starter_floor,
+                    penalty=starter_pen,
+                    ramp_width=ramp_width,
+                    is_outfield=int(player_type[p]) in (2, 3, 4),
+                )
+                for m in mins[p]
+            )
+            for p in players
+        }
+        if check_floor
+        else {}
+    )
+    bcover_vec = (
+        {
+            p: tuple(
+                bench_cover_contribution(m, bench_cover_xmins=bench_xmins, ramp_width=ramp_width)
+                for m in mins[p]
+            )
+            for p in players
+        }
+        if check_bcover
+        else {}
+    )
 
     k_by_type = {1: 2, 2: 3, 3: 3, 4: 3}
     by_pc: dict[tuple[int, str], list[int]] = {}
@@ -142,8 +193,8 @@ def _exact_k_domination_prune(
         if any(xa < xb for xa, xb in zip(pa, pb)):
             return False
         if check_floor:
-            fa, fb = floor_vec[a], floor_vec[b]
-            if any(x < y for x, y in zip(fa, fb)):
+            fa, fb = floor_pen_vec[a], floor_pen_vec[b]
+            if any(x > y for x, y in zip(fa, fb)):
                 return False
         if check_bcover:
             ba, bb = bcover_vec[a], bcover_vec[b]
@@ -152,7 +203,7 @@ def _exact_k_domination_prune(
         identical = (
             buy_price[a] == buy_price[b]
             and pa == pb
-            and (not check_floor or floor_vec[a] == floor_vec[b])
+            and (not check_floor or floor_pen_vec[a] == floor_pen_vec[b])
             and (not check_bcover or bcover_vec[a] == bcover_vec[b])
         )
         return (not identical) or (a < b)
@@ -1154,47 +1205,66 @@ def solve_multi_period_fpl(data, options):
         print("OC - No TRS except WC")
         m.addConstrs([num_transfers[w] <= SQUAD_SIZE * use_wc[w] for w in gws])
 
-    # Strategic Variance Constraints (ADR 0061, docs/research/milp-variance-constraints)
+    # Strategic Variance Constraints (ADR 0061, ADR 0074, docs/research/milp-variance-constraints)
     strategic_opts = dict(options.get("strategic_options") or {})
     strategic_enabled = _is_strategic_solver_options(options)
 
-    hit_friction = float(options.get("hit_friction", strategic_opts.get("hit_friction", 1.8 if strategic_enabled else 0.0)) or 0.0)
-    starter_xmins_floor = float(options.get("starter_xmins_floor", strategic_opts.get("starter_xmins_floor", 65.0 if strategic_enabled else 0.0)) or 0.0)
-    starter_xmins_penalty = float(options.get("starter_xmins_penalty", strategic_opts.get("starter_xmins_penalty", 10.0 if strategic_enabled else 0.0)) or 0.0)
-    bench_cover_min = int(options.get("bench_cover_min", strategic_opts.get("bench_cover_min", 12 if strategic_enabled else 0)) or 0)
-    bench_cover_xmins = float(options.get("bench_cover_xmins", strategic_opts.get("bench_cover_xmins", 65.0 if strategic_enabled else 0.0)) or 0.0)
-    bench_cover_penalty = float(options.get("bench_cover_penalty", strategic_opts.get("bench_cover_penalty", 1.5 if strategic_enabled else 0.0)) or 0.0)
-    def_stack_cap = int(options.get("def_stack_cap", strategic_opts.get("def_stack_cap", 2 if strategic_enabled else 5)) or 5)
-    def_stack_penalty = float(options.get("def_stack_penalty", strategic_opts.get("def_stack_penalty", 1.2 if strategic_enabled else 0.0)) or 0.0)
-    gk_transfer_friction = float(options.get("gk_transfer_friction", strategic_opts.get("gk_transfer_friction", 1.5 if strategic_enabled else 0.0)) or 0.0)
+    hit_friction = float(_resolve_strategic_param(options, strategic_opts, "hit_friction", 1.8 if strategic_enabled else 0.0))
+    starter_xmins_floor = float(_resolve_strategic_param(options, strategic_opts, "starter_xmins_floor", 65.0 if strategic_enabled else 0.0))
+    starter_xmins_penalty = float(_resolve_strategic_param(options, strategic_opts, "starter_xmins_penalty", 10.0 if strategic_enabled else 0.0))
+    xmins_ramp_width = max(
+        0.0,
+        float(_resolve_strategic_param(options, strategic_opts, "xmins_ramp_width", DEFAULT_XMINS_RAMP_WIDTH if strategic_enabled else 0.0)),
+    )
+    bench_cover_min = int(_resolve_strategic_param(options, strategic_opts, "bench_cover_min", 12 if strategic_enabled else 0))
+    bench_cover_xmins = float(_resolve_strategic_param(options, strategic_opts, "bench_cover_xmins", 65.0 if strategic_enabled else 0.0))
+    bench_cover_penalty = float(_resolve_strategic_param(options, strategic_opts, "bench_cover_penalty", 1.5 if strategic_enabled else 0.0))
+    def_stack_cap = int(_resolve_strategic_param(options, strategic_opts, "def_stack_cap", 2 if strategic_enabled else 5))
+    def_stack_penalty = float(_resolve_strategic_param(options, strategic_opts, "def_stack_penalty", 1.2 if strategic_enabled else 0.0))
+    gk_transfer_friction = float(_resolve_strategic_param(options, strategic_opts, "gk_transfer_friction", 1.5 if strategic_enabled else 0.0))
 
-    # 1. Starter xMins Floor (direct linear penalty on sub-floor starters)
-    sub_floor_pairs = {
-        (p, w)
-        for p in players
-        for w in gws
-        if player_type[p] in (2, 3, 4) and minutes_player_week[p, w] < starter_xmins_floor
-    }
-    sub_floor_by_w = {w: [p for p in players if (p, w) in sub_floor_pairs] for w in gws}
+    # 1. Starter xMins Risk Ramp (direct linear penalty on sub-floor outfield starters)
+    starter_risk_coeff: dict[tuple[int, int], float] = {}
+    if starter_xmins_penalty > 0.0:
+        for p in players:
+            is_out = player_type[p] in (2, 3, 4)
+            for w in gws:
+                coeff = outfield_starter_risk_penalty(
+                    minutes_player_week[p, w],
+                    floor=starter_xmins_floor,
+                    penalty=starter_xmins_penalty,
+                    ramp_width=xmins_ramp_width,
+                    is_outfield=is_out,
+                )
+                if coeff > 0.0:
+                    starter_risk_coeff[p, w] = coeff
+    sub_floor_by_w = {w: [p for p in players if (p, w) in starter_risk_coeff] for w in gws}
     starter_pen_expr = {
         w: (
-            starter_xmins_penalty * sum_(lineup[p, w] for p in sub_floor_by_w[w])
-            if (sub_floor_by_w[w] and starter_xmins_penalty > 0)
+            sum_(starter_risk_coeff[p, w] * lineup[p, w] for p in sub_floor_by_w[w])
+            if sub_floor_by_w[w]
             else 0
         )
         for w in gws
     }
 
-    # 2. First-Bench Cover Protection (slack on active squad players with xMins >= bench_cover_xmins)
-    nailed_by_week = {w: [p for p in players if minutes_player_week[p, w] >= bench_cover_xmins] for w in gws}
+    # 2. First-Bench Cover Protection (soft ramp / binary cover on active squad players)
+    bcover_coeff_by_w = {
+        w: [
+            (p, c)
+            for p in players
+            if (c := bench_cover_contribution(minutes_player_week[p, w], bench_cover_xmins=bench_cover_xmins, ramp_width=xmins_ramp_width)) > 0.0
+        ]
+        for w in gws
+    }
     bench_cover_slack = cont_vars(gws, name="bc_s", lb=0) if (bench_cover_min > 0 and bench_cover_penalty > 0) else {}
     if bench_cover_slack:
         if not fh_active:
-            m.addConstrs([sum_(squad[p, w] for p in nailed_by_week[w]) + bench_cover_slack[w] >= bench_cover_min for w in gws])
+            m.addConstrs([sum_(c * squad[p, w] for p, c in bcover_coeff_by_w[w]) + bench_cover_slack[w] >= bench_cover_min for w in gws])
         else:
             m.addConstrs(
                 [
-                    sum_(lineup[p, w] + bench_sum_p(p, w) for p in nailed_by_week[w]) + bench_cover_slack[w] >= bench_cover_min
+                    sum_(c * (lineup[p, w] + bench_sum_p(p, w)) for p, c in bcover_coeff_by_w[w]) + bench_cover_slack[w] >= bench_cover_min
                     for w in gws
                 ]
             )
@@ -1561,21 +1631,28 @@ def solve_multi_period_fpl(data, options):
                                 "player_id": int(p),
                                 "name": str(merged_data.loc[p, "web_name"]),
                                 "xmins": float(minutes_player_week[p, w]),
-                                "penalty": round(starter_xmins_penalty * val(lineup[p, w]), 2),
+                                "penalty": round(starter_risk_coeff[p, w] * val(lineup[p, w]), 2),
                             })
                 sub_floor_events.extend([{"gw": int(w), **e} for e in w_sub])
 
                 bc_slack = val(bench_cover_slack[w]) if bench_cover_slack else 0.0
+                active_flags = {
+                    p: (
+                        val(lineup[p, w]) > BINARY_THRESHOLD
+                        or any((p, w, o) in bench and val(bench[p, w, o]) > BINARY_THRESHOLD for o in order)
+                    )
+                    for p in players
+                }
                 nailed_cnt = sum(
                     1 for p in players
-                    if minutes_player_week[p, w] >= bench_cover_xmins and (
-                        val(lineup[p, w]) > BINARY_THRESHOLD or any((p, w, o) in bench and val(bench[p, w, o]) > BINARY_THRESHOLD for o in order)
-                    )
+                    if minutes_player_week[p, w] >= bench_cover_xmins and active_flags[p]
                 )
+                effective_cover = sum(c for p, c in bcover_coeff_by_w[w] if active_flags[p])
                 if bc_slack > 0.01:
                     bench_events.append({
                         "gw": int(w),
                         "nailed_count": int(nailed_cnt),
+                        "effective_cover": round(effective_cover, 2),
                         "target": int(bench_cover_min),
                         "penalty": round(bench_cover_penalty * bc_slack, 2),
                     })
@@ -1614,6 +1691,7 @@ def solve_multi_period_fpl(data, options):
                     "hit_penalty": round(hit_friction * w_hits, 2),
                     "sub_floor_starters": w_sub,
                     "bench_cover_nailed": int(nailed_cnt),
+                    "bench_cover_effective": round(effective_cover, 2),
                     "bench_cover_slack": round(bc_slack, 2),
                     "def_stack_breaches": w_def,
                     "gk_transfers": w_gk,
@@ -1628,6 +1706,7 @@ def solve_multi_period_fpl(data, options):
                     "effective_hit_cost": round(hit_cost + hit_friction, 2),
                     "starter_xmins_floor": starter_xmins_floor,
                     "starter_xmins_penalty": starter_xmins_penalty,
+                    "xmins_ramp_width": xmins_ramp_width,
                     "bench_cover_min": bench_cover_min,
                     "bench_cover_xmins": bench_cover_xmins,
                     "bench_cover_penalty": bench_cover_penalty,
