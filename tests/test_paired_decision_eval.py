@@ -293,6 +293,11 @@ def test_common_state_paired_identity_zero_butterfly_and_certified_enforcement(t
         cache_dir=tmp_path / "paired_cache",
         workers=1,
     )
+    with pytest.raises(ValueError, match="checkpoint provenance mismatch"):
+        solve_common_state_deadlines(
+            "champ_copy", "2025-26", pre_states, lambda gw, _state: wide_by_gw[gw],
+            outcomes_by_gw, cache_dir=tmp_path / "paired_cache", last_gw=37, workers=1,
+        )
     champ_recs = {rec.deadline: rec for rec in champ_traj.records}
     report = evaluate_paired_common_state(
         "2025-26",

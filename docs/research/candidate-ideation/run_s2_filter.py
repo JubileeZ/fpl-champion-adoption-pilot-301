@@ -18,6 +18,11 @@ from typing import Any
 
 import pandas as pd
 
+from backtesting.historical_qualification import (
+    S1_MAX_P_SUPERIORITY,
+    S1_MIN_NONZERO_GWS,
+    S1_MPES_BLEND50_THRESHOLD,
+)
 from backtesting.promotion_evidence import GUARD_SEMANTICS
 from commands.run_stage_a_and_b import CONFIG_ROOT, REPO
 from models.base import BaseModel
@@ -124,6 +129,36 @@ def _validate_run_provenance(run: dict[str, Any]) -> None:
             raise ValueError(f"Incomplete {field} for {run['model']}")
 
 
+def select_development_finalist(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Select the S-1 variant authorized to reserve the family's single S-2 look."""
+    if not results or any("s1_dev_gate_status" not in row for row in results):
+        raise ValueError("S-2 requires paired S-1 Dev gate results for every reviewed variant")
+    qualifies = []
+    for row in results:
+        if row["s1_dev_gate_status"] != "finalist_eligible":
+            continue
+        blend = row.get("delta_blend50")
+        realized = row.get("delta_realized_paired")
+        weeks = row.get("paired_nonzero_gws_blend50")
+        p_sup = row.get("paired_p_sup_blend50")
+        if not (
+            type(blend) in (int, float) and math.isfinite(blend) and blend >= S1_MPES_BLEND50_THRESHOLD
+            and type(realized) in (int, float) and math.isfinite(realized) and realized >= 0
+            and type(weeks) is int and S1_MIN_NONZERO_GWS <= weeks <= len(DAYS)
+            and type(p_sup) in (int, float) and 0 <= p_sup <= S1_MAX_P_SUPERIORITY
+            and row.get("paired_projection_guards_ok") is True
+        ):
+            raise ValueError(f"Invalid ADR 0074 S-1 Dev gate result for {row['model']}")
+        if row.get("guardrail_passed") is not False:
+            qualifies.append(row)
+    if not qualifies:
+        raise ValueError("No S-1 grid variant passed the ADR 0074 S-1 Dev gate")
+    chosen = min(qualifies, key=lambda row: (-row["delta_blend50"], -row["delta_realized_paired"], row["model"]))
+    if chosen.get("guardrail_passed") is not True:
+        raise ValueError(f"S-2 requires a passing S-1 K=3 guardrail for {chosen['model']}")
+    return chosen
+
+
 def _verified_selection(path: Path) -> FrozenSelection:
     path = path.resolve()
     raw_pin = path.read_bytes()
@@ -200,37 +235,8 @@ def _verified_selection(path: Path) -> FrozenSelection:
             "model_version_hash"
         ] != model_version_hash(row["model"], row["source_sha256"], core_hash):
             raise ValueError(f"{row['model']} model closure differs from its S-1 run")
-        if (
-            type(row["delta_net"]) not in (int, float)
-            or not math.isfinite(row["delta_net"])
-            or row["candidate_net"] - row["champion_net"] != row["delta_net"]
-            or row["champion_net"] != results[0]["champion_net"]
-            or any(
-                type(row[key]) is not bool
-                for key in ("projection_guards_ok", "segment_guards_ok")
-            )
-        ):
-            raise ValueError(f"Invalid Dev gate result for {row['model']}")
 
-    if any("s1_dev_gate_status" in row for row in results):
-        qualifies = [row for row in results if row.get("s1_dev_gate_status") == "finalist_eligible"]
-        if not qualifies:
-            raise ValueError("No S-1 grid variant passed the ADR 0074 S-1 Dev gate")
-        chosen = min(
-            qualifies,
-            key=lambda row: (-float(row.get("delta_blend50", row["delta_net"])), -float(row["delta_net"]), row["model"]),
-        )
-    else:
-        qualifies = [
-            row
-            for row in results
-            if row["delta_net"] > 0
-            and row["projection_guards_ok"]
-            and row["segment_guards_ok"]
-        ]
-        if not qualifies:
-            raise ValueError("No S-1 grid variant passed the Dev gate")
-        chosen = min(qualifies, key=lambda row: (-row["delta_net"], row["model"]))
+    chosen = select_development_finalist(results)
     if any(
         pin[key] != chosen[key]
         for key in (

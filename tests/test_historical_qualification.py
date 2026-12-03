@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import Decimal
+from importlib import import_module
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from backtesting.evidence_statistics import run_kendall_pw_hac_test
@@ -159,13 +163,13 @@ def test_k3_multi_calendar_calendars_and_data_driven_harm_triggers() -> None:
     assert zero_res.passed
     assert zero_res.se_season_hac == pytest.approx(0.0)
 
-    # Constant negative delta (SE=0) => must NOT silently pass!
+    # ADR 0074 specifies a trivial pass when the estimated standard error is zero.
     const_neg = evaluate_multi_calendar_guardrail(
         "2025-26",
         {name: [-1.0] * 38 for name in ("early_wildcard", "mid_wildcard", "late_wildcard")},
     )
-    assert not const_neg.passed
-    assert const_neg.full_season_triggered
+    assert const_neg.se_season_hac == 0.0
+    assert const_neg.passed
 
     # Benign variance near zero => passes
     rng = np.random.default_rng(7)
@@ -338,9 +342,85 @@ def test_layer2_stage1_proper_scoring_and_stage2_dual_win_gate() -> None:
     assert evaluate_layer2_stage2(s1_p, s2_p, pass_k3_s1, pass_k3_s2).passed
 
     harm_k3 = evaluate_multi_calendar_guardrail(
-        "2025-26", {n: [-1.0] * 38 for n in ("early_wildcard", "mid_wildcard", "late_wildcard")}
+        "2025-26", {n: [-1.0, -2.0] * 19 for n in ("early_wildcard", "mid_wildcard", "late_wildcard")}
     )
     assert not evaluate_layer2_stage2(s1_p, s2_p, harm_k3, pass_k3_s2).passed
+
+
+def test_minutes_runner_rejects_sealed_season_before_preparing_arms(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    topic = Path(__file__).resolve().parents[1] / "docs/research/internal-minutes-baseline"
+    monkeypatch.syspath_prepend(str(topic))
+    runner = import_module("track_a_v2_runner")
+
+    def prepare_arm(*args: object, **kwargs: object) -> dict[str, object]:
+        pytest.fail("Historical input preparation must wait for season authorization")
+
+    with pytest.raises(ValueError, match="2026-27.*prohibits dev access"):
+        runner.execute_minutes_runner(
+            seasons=["2025-26", "2026-27"], arms=["candidate"], baseline_arm="baseline",
+            eval_mode="rolling", use_avail_history=False, stage1_only=True,
+            cache_root=tmp_path, model_version_prefix="test", prepare_arm_fn=prepare_arm,
+        )
+
+
+def test_filter_reservation_requires_current_paired_development_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    topic = Path(__file__).resolve().parents[1] / "docs/research/candidate-ideation"
+    monkeypatch.syspath_prepend(str(topic))
+    runner = import_module("run_s2_filter")
+    rolling_only = {"model": "candidate", "delta_net": 100, "projection_guards_ok": True, "segment_guards_ok": True}
+    with pytest.raises(ValueError, match="requires paired S-1"):
+        runner.select_development_finalist([rolling_only])
+
+    paired = {
+        **rolling_only, "s1_dev_gate_status": "finalist_eligible", "delta_blend50": 10,
+        "delta_realized_paired": 0, "paired_nonzero_gws_blend50": 6,
+        "paired_p_sup_blend50": 0.10, "paired_projection_guards_ok": True,
+    }
+    with pytest.raises(ValueError, match="requires a passing S-1 K=3"):
+        runner.select_development_finalist([paired])
+    with pytest.raises(ValueError, match="Invalid ADR 0074 S-1 Dev gate"):
+        runner.select_development_finalist([{**paired, "delta_blend50": 9, "guardrail_passed": True}])
+    assert runner.select_development_finalist([{**paired, "guardrail_passed": True}])["model"] == "candidate"
+    assert runner.select_development_finalist([
+        {**paired, "model": "leader", "delta_blend50": 20, "guardrail_passed": False},
+        {**paired, "guardrail_passed": True},
+    ])["model"] == "candidate"
+
+
+def test_guardrail_rejects_relabeling_one_replay_as_three_calendars(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    topic = Path(__file__).resolve().parents[1] / "docs/research/candidate-ideation"
+    monkeypatch.syspath_prepend(str(topic))
+    runner = import_module("compare_historical_replays")
+    season = "2025-26"
+    calendars = get_guardrail_calendars(season)
+    chips = dict(calendars["early_wildcard"])
+    fixture = tmp_path / "guardrail.json"
+    fixture.write_text(json.dumps({name: {"champion_dir": "champion", "candidate_dir": "candidate"} for name in calendars}))
+    scores = {
+        model: pd.DataFrame([dict(model=model, anchor_id="anchor", protocol_hash="protocol",
+                                  model_version_hash=f"version-{model}", source_sha256=f"source-{model}")])
+        for model in ("champion", "candidate")
+    }
+    trajectory = SimpleNamespace(records=[
+        SimpleNamespace(deadline=gw, decision=SimpleNamespace(chip=chips.get(gw)), outcomes=(), pre_state="same", net_points=0)
+        for gw in range(1, 39)
+    ])
+
+    def load_verified_run(path: Path, *args: object) -> tuple[str, pd.DataFrame, SimpleNamespace, list[object]]:
+        return path.name, scores[path.name], trajectory, []
+
+    monkeypatch.setattr(runner, "_load_run", load_verified_run)
+    with pytest.raises(ValueError, match="declared calendar and model provenance: mid_wildcard"):
+        runner._load_guardrail(
+            fixture, season, set(), {}, scores["champion"], {"candidate": scores["candidate"]},
+            dict.fromkeys(range(1, 39), ()),
+        )
 
 
 def test_research_runners_cli_help_and_imports_clean() -> None:

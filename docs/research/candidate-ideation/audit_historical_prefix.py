@@ -31,7 +31,7 @@ from features.builder import (
     history_before_target,
 )
 from models.base import BaseModel
-from run_s1_replay import _factory, issue_forecast
+from run_s1_replay import _factory, issue_forecast, replay_directory
 
 _HISTORY_COLUMNS = {
     "element": "player_id",
@@ -43,6 +43,14 @@ _HISTORY_COLUMNS = {
 _KEYS = ["player_id", "gameweek_id", "fixture_id"]
 _PROJECTIONS = ["projected_points", "projected_minutes", *LEDGER_COMPONENTS]
 _OUTCOME_FIELDS = ["total_points", "minutes", "yellow_cards", "red_cards"]
+
+
+def _checkpoint_path(run: Path, gw: int) -> Path:
+    prefix = "paired" if (run / "paired_scores.csv").is_file() else "checkpoint"
+    files = list(run.glob(f"{prefix}_gw_{gw}_*.json"))
+    if len(files) != 1:
+        raise ValueError(f"Expected one {prefix} checkpoint for GW{gw}: {run}")
+    return files[0]
 
 
 def _history(manifest: dict[str, Any], gw: int, schema: pd.DataFrame) -> pd.DataFrame:
@@ -174,7 +182,7 @@ def audit_prefix(
             pd.testing.assert_frame_equal(
                 left, right, check_exact=False, atol=1e-10, rtol=0
             )
-            [checkpoint] = list(run.glob(f"checkpoint_gw_{gw}_*.json"))
+            checkpoint = _checkpoint_path(run, gw)
             record = ReplayDeadlineRecord.from_dict(json.loads(checkpoint.read_text()))
             if (
                 record.execution_status != "SUCCESS"
@@ -243,15 +251,19 @@ def main() -> None:
             selection,
             require_both_input_inventories=True,
         )
+        paired = replay_directory(
+            reserved["candidate"].parent.parent, pinned_model.name,
+            38, pinned_model.version, reserved_protocol, paired=True,
+        )
         if (
             args.champion.resolve() != reserved["champion"]
-            or args.candidate[0].resolve() != reserved["candidate"]
+            or args.candidate[0].resolve() not in (reserved["candidate"], paired)
         ):
             raise ValueError(
                 "S-2 prefix audit requires both canonically reserved replay arms"
             )
     for candidate in args.candidate:
-        [opening] = list(candidate.glob("checkpoint_gw_1_*.json"))
+        opening = _checkpoint_path(candidate, 1)
         model_name = json.loads(opening.read_text())["model_name"]
         if args.pin is not None and model_name != pinned_model.name:
             raise ValueError("S-2 prefix audit would inspect an unpinned candidate")

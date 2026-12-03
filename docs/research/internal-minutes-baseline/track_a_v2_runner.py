@@ -43,6 +43,7 @@ from backtesting.native_transfer_solver import native_strategic_solve  # noqa: E
 from backtesting.ownership_anchor import OwnershipAnchor, UniverseSchema, solve_ownership_anchor  # noqa: E402
 from backtesting.paired_decision_eval import (  # noqa: E402
     PairedCommonStateReport,
+    assert_historical_eval_season,
     build_process_and_blend50_maps,
     evaluate_paired_common_state,
     extract_common_state_bank,
@@ -123,11 +124,12 @@ def _build_gw_forecasts(
     arm: str,
     *,
     use_avail_history: bool,
+    reuse_forecasts: bool,
 ) -> int:
     season_dir = CACHE_ROOT / season
     wide_path = season_dir / f"wide_{arm}" / f"gw{gw:02d}.parquet"
     long_path = season_dir / f"long_{arm}" / f"gw{gw:02d}.parquet"
-    if wide_path.is_file() and long_path.is_file():
+    if reuse_forecasts and wide_path.is_file() and long_path.is_file():
         return gw
 
     gw_dir = season_dir / "verified_inputs" / f"gw{gw:02d}"
@@ -199,15 +201,21 @@ def _build_gw_forecasts(
 
 
 def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, Any]:
+    assert_historical_eval_season(season)
     season_dir = CACHE_ROOT / season
     meta_path = season_dir / "meta.json"
-    ready = meta_path.is_file() and all(
+    history_marker = season_dir / f"wide_{arm}" / "use_avail_history.json"
+    history_setting = json.dumps(use_avail_history)
+    reuse_forecasts = history_marker.is_file() and history_marker.read_text(encoding="utf-8") == history_setting
+    ready = reuse_forecasts and meta_path.is_file() and all(
         (season_dir / f"wide_{arm}" / f"gw{gw:02d}.parquet").is_file()
         and (season_dir / f"long_{arm}" / f"gw{gw:02d}.parquet").is_file()
         for gw in range(1, 39)
     )
     if ready:
         return json.loads(meta_path.read_text(encoding="utf-8"))
+    if not reuse_forecasts:
+        history_marker.unlink(missing_ok=True)
 
     season_dir.mkdir(parents=True, exist_ok=True)
     manifest, seed_dir = stage_s1_inputs(season_dir) if season == "2025-26" else stage_s2_inputs(season_dir)
@@ -233,11 +241,13 @@ def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, 
                 str(seed_dir),
                 arm,
                 use_avail_history=use_avail_history,
+                reuse_forecasts=reuse_forecasts,
             )
             for gw in range(1, 39)
         ]
         for fut in as_completed(futs):
             fut.result()
+    history_marker.write_text(history_setting, encoding="utf-8")
 
     meta = {"season": season, "anchor": anchor.to_dict(), "chip_calendar": calendar}
     if not meta_path.is_file():
@@ -247,6 +257,7 @@ def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, 
 
 def evaluate_stage1(season: str, arm: str, *, cache_root: Path = CACHE_ROOT) -> dict[str, Any]:
     """Compute Stage 1 state-stratified t=0 and t=0..5 xMins quality + t=0 xP MAE/RMSE."""
+    assert_historical_eval_season(season)
     season_dir = cache_root / season
     proc = ROOT / f"data/archive/{season}/processed"
     perfs = pd.read_parquet(proc / "player_performances.parquet")
@@ -334,6 +345,7 @@ def _run_stage2_trajectory(
     calendar_name: str = "default",
     chip_calendar: tuple[tuple[int, str], ...] | None = None,
 ) -> tuple[ReplayTrajectory, dict[int, pd.DataFrame], dict[int, Any]]:
+    assert_historical_eval_season(season)
     season_dir = cache_root / season
     meta = json.loads((season_dir / "meta.json").read_text(encoding="utf-8"))
     anchor = OwnershipAnchor.from_dict(meta["anchor"])
@@ -403,6 +415,7 @@ def evaluate_stage2_paired(
     model_version_prefix: str = "track-a-v2",
 ) -> tuple[dict[str, Any], PairedCommonStateReport]:
     """Run ADR 0074 §2 1-GW Common-State Paired Decision Value vs ``baseline_arm``."""
+    assert_historical_eval_season(season)
     t0 = time.perf_counter()
     season_dir = cache_root / season
     meta = json.loads((season_dir / "meta.json").read_text(encoding="utf-8"))
@@ -522,6 +535,7 @@ def compute_stage1_points_mse_guard(
     cache_root: Path = CACHE_ROOT,
 ) -> GuardOutput:
     """Compute clustered GW non-inferiority GuardOutput on t=0 ``points_mse`` (ADR 0074 §3)."""
+    assert_historical_eval_season(season)
     season_dir = cache_root / season
     proc = ROOT / f"data/archive/{season}/processed"
     perfs = pd.read_parquet(proc / "player_performances.parquet")
@@ -591,7 +605,7 @@ def summarize_layer2_dual_season_verdict(
             _stage1_metrics_from_dict(s1_base_row),
             t0_xp_rmse_guard=s1_xp_rmse_guard,
         )
-        if s1_cand_row is not None and s1_base_row is not None
+        if s1_cand_row is not None and s1_base_row is not None and s1_xp_rmse_guard is not None
         else None
     )
     stage2_res = evaluate_layer2_stage2(s1_paired, s2_paired, s1_guardrail, s2_guardrail)
@@ -603,7 +617,7 @@ def summarize_layer2_dual_season_verdict(
         "diag_t0_xp_mae_delta": stage1_res.diagnostic_t0_xp_mae_delta if stage1_res is not None else None,
         "stage2_passed": stage2_res.passed,
         "stage2_reasons": list(stage2_res.reasons),
-        "overall_layer2_passed": (stage1_res.passed if stage1_res is not None else True) and stage2_res.passed,
+        "overall_layer2_passed": stage1_res is not None and stage1_res.passed and stage2_res.passed,
     }
 
 
@@ -695,8 +709,11 @@ def execute_minutes_runner(
     cache_root: Path,
     model_version_prefix: str,
     prepare_arm_fn: Callable[..., dict[str, Any]],
+    baseline_use_avail_history: bool | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Shared execution driver for Track A and Track B ADR 0074 verification runners."""
+    for season in seasons:
+        assert_historical_eval_season(season)
     rows: list[dict[str, Any]] = []
     artifacts_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for season in seasons:
@@ -706,7 +723,8 @@ def execute_minutes_runner(
             else arms
         )
         for arm in prepare_targets:
-            prepare_arm_fn(season, arm, use_avail_history=use_avail_history)
+            arm_history = baseline_use_avail_history if arm == baseline_arm else None
+            prepare_arm_fn(season, arm, use_avail_history=use_avail_history if arm_history is None else arm_history)
         if not stage1_only and eval_mode != "rolling":
             # Pre-warm baseline trajectories serially before ProcessPoolExecutor workers read/reuse them
             _run_stage2_trajectory(season, baseline_arm, cache_root=cache_root, model_version_prefix=model_version_prefix)
@@ -824,6 +842,7 @@ def main() -> None:
         cache_root=CACHE_ROOT,
         model_version_prefix="track-a-v2",
         prepare_arm_fn=prepare_arm,
+        baseline_use_avail_history=False,
     )
 
     df = pd.DataFrame(rows)
