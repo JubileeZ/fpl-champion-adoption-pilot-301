@@ -446,3 +446,41 @@ def test_research_runners_cli_help_and_imports_clean() -> None:
             check=False,
         )
         assert proc.returncode == 0, f"{script.name} --help failed: {proc.stderr}"
+
+
+def test_track_a_compute_stage1_points_mse_guard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    topic = Path(__file__).resolve().parents[1] / "docs/research/internal-minutes-baseline"
+    monkeypatch.syspath_prepend(str(topic))
+    runner = import_module("track_a_v2_runner")
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+
+    proc = tmp_path / "data/archive/2025-26/processed"
+    proc.mkdir(parents=True)
+    pd.DataFrame(
+        [{"gameweek_id": gw, "home_club_id": 1, "away_club_id": 2} for gw in range(1, 39)]
+    ).to_parquet(proc / "fixtures.parquet", index=False)
+    pd.DataFrame(
+        [
+            {"player_id": pid, "gameweek_id": gw, "total_points": float(pid + (gw % 3))}
+            for gw in range(1, 39)
+            for pid in (10, 20)
+        ]
+    ).to_parquet(proc / "player_performances.parquet", index=False)
+
+    cache_root = tmp_path / "cache"
+    for arm, offset in (("base", 1.0), ("cand", 1.01)):
+        arm_dir = cache_root / "2025-26" / f"wide_{arm}"
+        arm_dir.mkdir(parents=True)
+        for gw in range(1, 39):
+            pd.DataFrame([
+                {"player_id": 10, "club_id": 1, f"{gw}_Pts": 10.0 + (gw % 3) + offset},
+                {"player_id": 20, "club_id": 2, f"{gw}_Pts": 20.0 + (gw % 3) + offset},
+            ]).to_parquet(arm_dir / f"gw{gw:02d}.parquet", index=False)
+
+    guard = runner.compute_stage1_points_mse_guard("2025-26", "cand", "base", cache_root=cache_root)
+    assert guard.metric_name == "points_mse"
+    assert guard.sample_size == 38
+    assert guard.status == "PASS"
+    assert guard.passed is True

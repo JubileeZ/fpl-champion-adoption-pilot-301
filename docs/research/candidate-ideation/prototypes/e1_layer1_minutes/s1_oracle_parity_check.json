@@ -1,0 +1,14 @@
+{
+  "all_exact_equal": true,
+  "gw_range": "1-5",
+  "per_variant_exact_equal": {
+    "hdecay_070": true,
+    "hdecay_085": true,
+    "m1_gkp_soft_w35": true,
+    "m1_gkp_soft_w50": true,
+    "tsw_prior_s000": true,
+    "tsw_prior_s025": true,
+    "xmins_robust_mean": true,
+    "xmins_robust_med": true
+  }
+}
