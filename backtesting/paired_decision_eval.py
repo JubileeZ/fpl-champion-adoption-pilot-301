@@ -50,6 +50,8 @@ from backtesting.rolling_replay import (
     forecast_content_hash,
     record_from_dict,
     refresh_replay_market,
+    replay_evaluation_identity,
+    replay_solver_identity,
     solve_lineup_milp,
     validate_solver_certificate_consistency,
     verify_replay_record,
@@ -505,6 +507,11 @@ def _solve_one_common_state(
         else pre_state
     )
     pre_h = state_hash(effective_state)
+    evaluation_identity = replay_evaluation_identity(
+        model_name=model_name, model_version_hash=model_version_hash, protocol_hash=protocol_hash,
+        season=effective_state.rules_version, anchor_id="paired-common-state", horizon=horizon, last_gw=last_gw,
+        policy=policy, chip_calendar=chip_calendar, solver_identity=replay_solver_identity(solve_fn),
+    )
     cache_file = cache_dir / f"paired_gw_{effective_state.deadline}_{pre_h}.json" if cache_dir is not None else None
     if cache_file is not None and cache_file.is_file():
         rec = record_from_dict(json.loads(cache_file.read_text(encoding="utf-8")))
@@ -512,6 +519,7 @@ def _solve_one_common_state(
             rec.model_name != model_name
             or rec.model_version_hash != model_version_hash
             or rec.protocol_hash != protocol_hash
+            or rec.evaluation_identity != evaluation_identity
             or rec.forecast_hash != forecast_content_hash(forecast_df)
             or rec.outcome_hash != content_hash(asdict(outcomes))
         ):
@@ -542,6 +550,7 @@ def _solve_one_common_state(
         parent_checkpoint_id=effective_state.parent_hash,
         model_version_hash=model_version_hash,
         protocol_hash=protocol_hash,
+        evaluation_identity=evaluation_identity,
     )
     rec = replace(rec, checkpoint_id=checkpoint_hash(rec))
     if cache_file is not None:
@@ -583,6 +592,8 @@ def solve_common_state_deadlines(
 
     sorted_gws = sorted(pre_states)
     can_parallelize = solve_fn is None or solve_fn is native_strategic_solve
+    if can_parallelize and (horizon != DEFAULT_HORIZON or resolved_policy.time_limit_seconds != DEFAULT_CERTIFIED_TIME_LIMIT_SECONDS):
+        raise UncertifiedSolveError("ADR 0074 native common-state evaluation requires H=6 and the 600s certified cap")
     worker_count = workers if workers is not None else recommended_backtest_workers(heavy=True)
     if cache_dir is not None:
         cache_dir.mkdir(parents=True, exist_ok=True)

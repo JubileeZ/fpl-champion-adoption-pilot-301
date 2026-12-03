@@ -29,6 +29,7 @@ for _p in (ROOT, IDEATION_DIR, RUNNER_DIR):
         sys.path.insert(0, str(_p))
 
 from backtesting.ownership_anchor import UniverseSchema, solve_ownership_anchor  # noqa: E402
+from backtesting.paired_decision_eval import assert_historical_eval_season  # noqa: E402
 from backtesting.rolling_replay import DEFAULT_HORIZON  # noqa: E402
 from features.availability_snapshots import (  # noqa: E402
     load_empirical_mirror_availability_history,
@@ -174,8 +175,8 @@ ARM_CONFIGS: dict[str, InternalMinutesV2Config] = {
 }
 
 
-def _prepare_gw_layer1(season: str, gw: int, deadline: str, seed_dir_str: str) -> int:
-    season_dir = CACHE_ROOT / season
+def _prepare_gw_layer1(season: str, gw: int, deadline: str, seed_dir_str: str, cache_root: Path) -> int:
+    season_dir = cache_root / season
     l1_dir = season_dir / "layer1_cache" / f"gw{gw:02d}"
     feat_path = l1_dir / "df_feat_base.parquet"
     native_path = l1_dir / "native_mins.parquet"
@@ -235,8 +236,9 @@ def _build_gw_forecasts(
     arm: str,
     *,
     use_avail_history: bool,
+    cache_root: Path,
 ) -> int:
-    season_dir = CACHE_ROOT / season
+    season_dir = cache_root / season
     wide_path = season_dir / f"wide_{arm}" / f"gw{gw:02d}.parquet"
     long_path = season_dir / f"long_{arm}" / f"gw{gw:02d}.parquet"
     if wide_path.is_file() and long_path.is_file():
@@ -292,10 +294,11 @@ def _build_gw_forecasts(
     return gw
 
 
-def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, Any]:
+def prepare_arm(season: str, arm: str, *, use_avail_history: bool, cache_root: Path = CACHE_ROOT) -> dict[str, Any]:
+    assert_historical_eval_season(season)
     if arm not in ARM_CONFIGS:
         raise KeyError(f"Unknown arm {arm!r}. Known: {sorted(ARM_CONFIGS)}")
-    season_dir = CACHE_ROOT / season
+    season_dir = cache_root / season
     meta_path = season_dir / "meta.json"
     ready = meta_path.is_file() and all(
         (season_dir / f"wide_{arm}" / f"gw{gw:02d}.parquet").is_file()
@@ -326,7 +329,7 @@ def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, 
         print(f"[{season}] Preparing Layer 1 cache ({len(l1_missing)} GWs, workers={max_workers})...", flush=True)
         with ProcessPoolExecutor(max_workers=max_workers) as executor:
             futs = [
-                executor.submit(_prepare_gw_layer1, season, gw, deadlines[gw], str(seed_dir))
+                executor.submit(_prepare_gw_layer1, season, gw, deadlines[gw], str(seed_dir), cache_root)
                 for gw in l1_missing
             ]
             for fut in as_completed(futs):
@@ -343,6 +346,7 @@ def prepare_arm(season: str, arm: str, *, use_avail_history: bool) -> dict[str, 
                 str(seed_dir),
                 arm,
                 use_avail_history=use_avail_history,
+                cache_root=cache_root,
             )
             for gw in range(1, 39)
         ]

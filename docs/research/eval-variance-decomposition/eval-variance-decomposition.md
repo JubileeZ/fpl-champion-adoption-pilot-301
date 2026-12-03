@@ -155,6 +155,7 @@ Re-established certified `600s` `target_gap=0.0` `threads=1` baselines under shi
 
 ## Risks and unknowns
 
+- **Historical baseline recertification**: Post-implementation solver identity and core closure verified at `600s`, `target_gap=0.0`, `threads=1`. Net, gross, hits, and optimal GW counts match original historical references. Current identities and solver timings in [i1_historical_recertification.csv](i1_historical_recertification.csv) (`net_points`, `gross_points`, `hits`, `optimal_gws`, `replay_solver_identity`, `core_closure_hash`). Original live benchmark provenance in [i1_decoupled_baselines.csv](i1_decoupled_baselines.csv).
 - **`2024-25` (`S-2`) untuned**: All Check 1–4 measurements are strictly on `2025-26` (`S-1`) so `S-2` remains clean for `[E1]` (`#271`) post-decoupling re-evaluation and future bundle confirmation.
 - **Residual single-path sensitivity**: Even under `ramp_soft`, single-path 38-GW rolling trajectories can swing `~70` pts from small early differences (`SP` `2207 -> 2130`, `L1_native` `2120 -> 2191`), reinforcing that rolling MILP must act as a multi-calendar guardrail rather than a single-path primary ruler.
 - **Production `solver/solver.py` vs `native_transfer_solver.py`**: Live `solver/solver.py` uses `highspy` with additional multi-arm options; `[I1]` (`#268`) must port the chosen ramp + `_exact_k_domination_prune` invariant cleanly with `0%`-loss parity tests across both solvers.

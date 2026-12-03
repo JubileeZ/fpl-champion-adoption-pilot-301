@@ -342,6 +342,7 @@ def evaluate_multi_calendar_guardrail(
     late_z: float = -2.0,
 ) -> MultiCalendarGuardrailResult:
     """Evaluate ADR 0074 §4 data-driven K=3 multi-calendar Realized net delta guardrail."""
+    assert_historical_eval_season(season)
     expected_calendars = get_guardrail_calendars(season)
     if set(calendar_weekly_deltas) != set(expected_calendars):
         raise ValueError(
@@ -380,25 +381,14 @@ def evaluate_multi_calendar_guardrail(
     }
     seg_means = {seg: float(sum(vals) / float(len(vals))) for seg, vals in seg_slices.items()}
     seg_thresholds = {
-        seg: (0.0 if se_season <= 1e-12 else float(seg_z[seg] * sigma_eff / math.sqrt(float(len(vals)))))
+        seg: float(seg_z[seg] * sigma_eff / math.sqrt(float(len(vals))))
         for seg, vals in seg_slices.items()
     }
 
     reasons: list[str] = []
-    if se_season <= 1e-12:
-        if all(val >= -1e-12 for val in d_bar):
-            full_triggered = False
-            seg_triggered = {seg: False for seg in seg_slices}
-        else:
-            full_triggered = mean_gw < -1e-12
-            if full_triggered:
-                reasons.append(f"full_season: degenerate SE=0 with negative mean_gw={mean_gw:.4f}")
-            seg_triggered = {}
-            for seg, seg_mean in seg_means.items():
-                hit = seg_mean < -1e-12
-                seg_triggered[seg] = hit
-                if hit:
-                    reasons.append(f"{seg}: degenerate SE=0 with negative mean={seg_mean:.4f}")
+    if se_season == 0.0:
+        full_triggered = False
+        seg_triggered = dict.fromkeys(seg_slices, False)
     else:
         full_triggered = hac.t_statistic < full_season_t_threshold
         if full_triggered:

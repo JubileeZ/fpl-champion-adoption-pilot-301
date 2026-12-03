@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
@@ -22,12 +23,14 @@ from backtesting.paired_decision_eval import (
     validate_certified_record,
 )
 from backtesting.historical_qualification import get_guardrail_calendars
+from backtesting.replay_state import ReplayState
 from backtesting.rolling_replay import (
     DEFAULT_CERTIFIED_TIME_LIMIT_SECONDS,
     QualityPolicy,
     ReplayDeadlineRecord,
     record_from_dict,
     run_rolling_replay,
+    verify_replay_record,
 )
 from backtesting.season_rules import Chip
 from backtesting.walkforward import LEDGER_COMPONENTS
@@ -130,11 +133,11 @@ def s1_protocol_matches(recorded: str, seed: Path) -> bool:
 
 
 def replay_directory(
-    work: Path, name: str, through: int, model_digest: str, protocol: str
+    work: Path, name: str, through: int, model_digest: str, protocol: str, *, paired: bool = False,
 ) -> Path:
     return (
         work
-        / "replays"
+        / ("paired" if paired else "replays")
         / f"{name}-gw01-{through:02d}-{model_digest[:8]}-{protocol[:8]}"
     )
 
@@ -408,27 +411,52 @@ def _load_champion_pre_states(
     champion_dir: Path,
     through: int,
     *,
-    expected_protocol: str | None = None,
-) -> tuple[str, dict[int, Any], tuple[tuple[int, Chip], ...]]:
+    expected_protocol: str,
+    season: str,
+    calendar: tuple[tuple[int, Chip], ...],
+) -> tuple[str, dict[int, ReplayState]]:
+    champion, _, source = champion_factory()
+    version = model_version_hash(champion, source)
     scores = pd.read_csv(champion_dir / "scores.csv")
-    if len(scores) < through:
-        raise ValueError(f"Champion replay has {len(scores)} deadlines, need {through}")
-    if expected_protocol is not None and str(scores.at[0, "protocol_hash"]) != expected_protocol:
-        raise ValueError("Champion replay protocol_hash differs from current S-1/S-2 protocol")
-    pre_states: dict[int, Any] = {}
-    calendar_rows: list[tuple[int, Chip]] = []
-    for gw in range(1, through + 1):
+    prefix = scores.iloc[:through]
+    binding = {
+        "season": season, "model": champion, "source_sha256": source,
+        "model_version_hash": version, "protocol_hash": expected_protocol,
+    }
+    if prefix["gameweek"].to_list() != list(range(1, through + 1)) or any(
+        not prefix[field].eq(expected).all() for field, expected in binding.items()
+    ) or prefix["anchor_id"].nunique(dropna=False) != 1:
+        raise ValueError("Champion replay must match the current model, season, and protocol")
+    pre_states: dict[int, ReplayState] = {}
+    scheduled = dict(calendar)
+    previous: ReplayState | None = None
+    parent_id: str | None = None
+    for row in prefix.itertuples(index=False):
+        gw = int(row.gameweek)
         matches = list(champion_dir.glob(f"checkpoint_gw_{gw}_*.json"))
         if len(matches) != 1:
             raise ValueError(f"Expected single Champion checkpoint at GW{gw} in {champion_dir}")
         rec = record_from_dict(json.loads(matches[0].read_text(encoding="utf-8")))
         validate_certified_record(rec)
-        if rec.pre_state is None:
-            raise ValueError(f"Champion checkpoint missing pre_state at GW{gw}")
-        pre_states[gw] = rec.pre_state
-        if rec.decision.chip is not None:
-            calendar_rows.append((gw, rec.decision.chip))
-    return str(scores.at[0, "anchor_id"]), pre_states, tuple(calendar_rows)
+        state = rec.pre_state
+        if (
+            state is None or state.rules_version != season or rec.deadline != gw
+            or rec.checkpoint_id != row.checkpoint_id or rec.forecast_hash != row.forecast_hash
+            or rec.protocol_hash != expected_protocol or rec.model_version_hash != version
+            or rec.decision.chip != scheduled.get(gw)
+        ):
+            raise ValueError(f"Champion checkpoint has different provenance at GW{gw}")
+        if previous is not None:
+            if (
+                {p.player_id: p.purchase for p in state.squad}
+                != {p.player_id: p.purchase for p in previous.squad}
+                or replace(previous, squad=state.squad) != state
+            ):
+                raise ValueError(f"Champion checkpoint breaks ownership lineage at GW{gw}")
+        previous = verify_replay_record(rec, state, model_name=champion, parent_checkpoint_id=parent_id)
+        parent_id = rec.checkpoint_id
+        pre_states[gw] = state
+    return str(prefix.iloc[0]["anchor_id"]), pre_states
 
 
 def execute_paired_common_state(
@@ -454,8 +482,11 @@ def execute_paired_common_state(
     if manifest["season"] != season:
         raise ValueError("Manifest season mismatch for paired common-state replay")
     deadlines = {origin["gw"]: origin["deadline_utc"] for origin in manifest["origins"]}
-    anchor_id, pre_states, calendar = _load_champion_pre_states(champion_dir, through)
-    out = work / "paired" / f"{name}-gw01-{through:02d}-{model_digest[:8]}-{protocol[:8]}"
+    calendar = tuple((row["gameweek"], cast(Chip, row["chip"])) for row in manifest["shared_chip_calendar"])
+    anchor_id, pre_states = _load_champion_pre_states(
+        champion_dir, through, expected_protocol=protocol, season=season, calendar=calendar,
+    )
+    out = replay_directory(work, name, through, model_digest, protocol, paired=True)
     out.mkdir(parents=True, exist_ok=True)
     prior_forecasts: list[tuple[int, pd.DataFrame]] = []
     wide_by_gw = {
@@ -497,6 +528,7 @@ def execute_paired_common_state(
             "hit_points": rec.hit_penalty,
             "anchor_id": anchor_id,
             "checkpoint_id": rec.checkpoint_id,
+            "evaluation_identity": rec.evaluation_identity,
             "forecast_hash": rec.forecast_hash,
             "model_version_hash": model_digest,
             "protocol_hash": protocol,
