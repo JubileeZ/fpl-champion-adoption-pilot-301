@@ -12,7 +12,7 @@ Production Feature Contract fixture scaling priority:
    - **Sample-Weighted Venue Blending**: Venue weighting in `_blended_rate` scales smoothly via $w_{\text{venue}} = \min(0.5, n_{\text{venue}}/6)$, avoiding 1-match sample distortions.
    - **Multipliers**: Clamped to ×1.0 to prevent double-scaling with Club Strength.
 2. **Club Strength** — when Matchup Share does not apply (new season / no Official xG games yet) and attack/defence strengths are non-zero: ratios in `_fixture_maps` (clamp 0.4–1.8).
-3. **Neutral ×1.0** — when Matchup Share does not apply and strengths are 0/missing: `FDR_FALLBACK_MULTIPLIER_SHRINK = 0.0`. Modified FDR stays **difficulty** only ([ADR 0019](0019-modified-fdr-for-linear-baseline.md)).
+3. **Neutral ×1.0** — when Matchup Share does not apply and strengths are 0/missing: `FDR_FALLBACK_MULTIPLIER_SHRINK = 0.0`. Modified FDR stays **difficulty** only ([ADR 0019](0019-modified-fdr-production.md)).
 
 Model Champion: [ADR 0039](0039-champion-participation-penalty-hybrid.md).
 Target evaluation: [ADR 0038](0038-process-points-eval-target.md).
