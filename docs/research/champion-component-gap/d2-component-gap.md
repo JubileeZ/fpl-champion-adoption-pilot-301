@@ -155,6 +155,8 @@ Inputs `data/archive/2025-26/processed`, `data/archive/2024-25/processed`, seed 
 Run one season per process, sequentially. Runner limits native numerical thread pools to one.
 
 ```powershell
+.venv/Scripts/python.exe docs/research/champion-component-gap/d2_runner.py --coverage-only --season 2025-26
+.venv/Scripts/python.exe docs/research/champion-component-gap/d2_runner.py --coverage-only --season 2024-25
 .venv/Scripts/python.exe docs/research/champion-component-gap/d2_runner.py --season 2025-26
 .venv/Scripts/python.exe docs/research/champion-component-gap/d2_runner.py --season 2024-25
 .venv/Scripts/python.exe docs/research/champion-component-gap/d2_runner.py --report-only
