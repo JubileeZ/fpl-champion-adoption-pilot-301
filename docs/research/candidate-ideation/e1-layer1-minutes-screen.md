@@ -52,15 +52,15 @@ Full redo docs/research/candidate-ideation/e1-layer1-minutes-screen.md
 
 ### Metric Definitions & Direction
 
-| Metric | Symbol / Column | Direction | Ideal / Benchmark | Description |
+| Metric | Symbol / Column | Definition / Formula | Direction | Ideal / Benchmark |
 | --- | --- | --- | --- | --- |
-| **1-GW Paired 50/50 Blended Delta** | `sum_delta_blend50` (`s1/paired_summary.json`) | Higher $\uparrow$ | `>= +10.0` standalone (`> 0` Bundle Pool) | Primary `ADR 0074` historical decision estimand (`0.5*Realized + 0.5*Process`) summed across `38` common pre-states |
-| **1-GW Paired Realized Delta** | `sum_delta_realized` (`s1/paired_summary.json`) | Higher $\uparrow$ | `>= 0.0` co-check | Net Realized FPL points delta across identical pre-states |
-| **Fixed-Horizon Decayed Delta** | `sum_delta_hgw_decayed_blend50` (`s1/paired_summary.json`) | Higher $\uparrow$ | Diagnostic (`> 0`) | Supporting `W_H = 4.1523` decayed 6-GW rollout diagnostic |
-| **Superiority p-value** | `hac_p_sup_blend50` (`s1/paired_summary.json`) | Lower $\downarrow$ | `<= 0.10` standalone | One-sided `run_kendall_pw_hac_test` p-value on weekly `blend50` deltas |
-| **Tiered Projection Guards** | `tiered_projection_guards_ok` (`s1/paired_summary.json`) | Boolean (`True`) | `10` Hard Core `PASS`, `0` Tail `FAIL` | `ADR 0074 §5` non-inferiority checks across `15` component/total guards |
-| **t=0 / t=0..5 Active xMins MAE** | `t0_active_mae` / `t05_active_mae` (`s1_layer1_minutes_stage1.csv`) | Lower $\downarrow$ | `< 13.5663` / `< 15.9000` | Active-pool (`pred > 0` or `act > 0`) minutes MAE |
-| **t=0 Participation Brier** | `t0_brier` (`s1_layer1_minutes_stage1.csv`) | Lower $\downarrow$ | `<= 0.24805 + 0.002` | Multiclass `(p_dnp, p_start, p_sub_in)` Brier score |
+| **1-GW Paired 50/50 Blended Delta** | `sum_delta_blend50` (`s1/paired_summary.json`) | $\sum_{w=1}^{38} \bigl(0.5\,\Delta\text{Realized}_w + 0.5\,\Delta\text{Process}_w\bigr)$ across common Champion pre-states (`1-GW` Paired Decision Value) | Higher $\uparrow$ | `>= +10.0` standalone (`> 0` Bundle Pool) |
+| **1-GW Paired Realized Delta** | `sum_delta_realized` (`s1/paired_summary.json`) | $\sum_{w=1}^{38} \bigl(\text{RealizedNet}_{w,\text{cand}} - \text{RealizedNet}_{w,\text{champ}}\bigr)$ on identical common pre-states | Higher $\uparrow$ | `>= 0.0` co-check |
+| **Fixed-Horizon Decayed Delta** | `sum_delta_hgw_decayed_blend50` (`s1/paired_summary.json`) | $\sum_{w} \sum_{h=0}^{H-1} \gamma^h \Delta\text{Blend50}_{w,h}$ with discount $W_H = \sum_{h=0}^{5}\gamma^h = 4.1523$ supporting rollout diagnostic | Higher $\uparrow$ | Diagnostic (`> 0`) |
+| **Superiority p-value** | `hac_p_sup_blend50` (`s1/paired_summary.json`) | One-sided p-value from `run_kendall_pw_hac_test` ($H_0:\,\mu_{\Delta\text{Blend50}} \le 0$ vs $>0$) on weekly `1-GW` paired deltas | Lower $\downarrow$ | `<= 0.10` standalone |
+| **Tiered Projection Guards** | `tiered_projection_guards_ok` (`s1/paired_summary.json`) | `True` iff all `10` Hard Core guards `PASS` (`status != FAIL/INCONCLUSIVE`) and all `5` Micro-Event Tail guards have `0` `FAIL` verdicts (`ADR 0074 §5`) | Boolean (`True`) | `10` Hard Core `PASS`, `0` Tail `FAIL` |
+| **t=0 / t=0..5 Active xMins MAE** | `t0_active_mae` / `t05_active_mae` (`s1_layer1_minutes_stage1.csv`) | $\text{mean}(\|\hat{m}_{p,h} - m_{p,h}\|)$ over active rows ($\hat{m}_{p,h} > 0$ or $m_{p,h} > 0$) at horizon $t=0$ or pooled $t\in[0,5]$ | Lower $\downarrow$ | `< 13.5663` / `< 15.9000` |
+| **t=0 Participation Brier** | `t0_brier` (`s1_layer1_minutes_stage1.csv`) | Multiclass Brier score $\frac{1}{N}\sum_i \sum_{k\in\{\text{dnp},\text{start},\text{sub}\}} (\hat{p}_{i,k} - \mathbb{I}[y_i=k])^2$ at horizon $t=0$ | Lower $\downarrow$ | `<= 0.24805 + 0.002` |
 
 **Validation boundary**: Results establish `S-1` development behavior only. Untuned `S-2` (`2024-25`) was not queried because no single pure-history lever met standalone MPES (`>= +10.0`).
 

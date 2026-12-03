@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pandas as pd
@@ -28,7 +29,7 @@ EXPECTED_VARIANTS = (
 )
 
 
-def _load_module():
+def _load_module() -> ModuleType:
     assert PROTOTYPE_PATH.is_file(), f"Missing prototype module: {PROTOTYPE_PATH}"
     spec = importlib.util.spec_from_file_location("e1_layer1_minutes_prototypes", PROTOTYPE_PATH)
     assert spec is not None and spec.loader is not None

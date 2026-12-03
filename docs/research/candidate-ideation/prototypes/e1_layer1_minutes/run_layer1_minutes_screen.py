@@ -181,29 +181,18 @@ def run_oracle_parity() -> dict[str, Any]:
     prototypes = _load_prototypes()
     orig_get_model = walkforward.get_model
     walkforward.get_model = lambda name: prototypes[name]() if name in prototypes else orig_get_model(name)
+    base_cfg: dict[str, Any] = {
+        "data_dir": S1_DATA_DIR,
+        "start_gw": 1,
+        "end_gw": 5,
+        "seed_processed_dir": S1_SEED_DIR,
+        "oracle_minutes": True,
+    }
     try:
-        champ_res = run_walkforward_backtest(
-            WalkforwardConfig(
-                model_name="def_xg_shrink_challenger",
-                data_dir=S1_DATA_DIR,
-                start_gw=1,
-                end_gw=5,
-                seed_processed_dir=S1_SEED_DIR,
-                oracle_minutes=True,
-            )
-        )
+        champ_res = run_walkforward_backtest(WalkforwardConfig(model_name="def_xg_shrink_challenger", **base_cfg))
         checks: dict[str, bool] = {}
         for name in prototypes:
-            cand_res = run_walkforward_backtest(
-                WalkforwardConfig(
-                    model_name=name,
-                    data_dir=S1_DATA_DIR,
-                    start_gw=1,
-                    end_gw=5,
-                    seed_processed_dir=S1_SEED_DIR,
-                    oracle_minutes=True,
-                )
-            )
+            cand_res = run_walkforward_backtest(WalkforwardConfig(model_name=name, **base_cfg))
             checks[name] = bool(cand_res.df_eval.equals(champ_res.df_eval))
     finally:
         walkforward.get_model = orig_get_model
