@@ -1,0 +1,13 @@
+variant,family,blended_points,realized_points,process_points,nonzero_gameweeks,superiority_p,prefix_matches,passed_guards,tiered_guards_pass,development_status,reasons
+ext_23_a24_k6,ext_23,8.175,11.0,5.35,7,0.24937087723748183,14,15,True,bundle_pool_eligible,blend50 sum_delta=8.175 < MPES=10.0 | p_sup_blend50=0.2494 > 0.10
+ext_23_a18_k6,ext_23,6.18,8.0,4.36,5,0.27876175155042227,14,15,True,bundle_pool_eligible,blend50 sum_delta=6.180 < MPES=10.0 | nonzero_gws_blend50=5 < 6 | p_sup_blend50=0.2788 > 0.10
+ext_33_a22_r25_k8,ext_33,-0.165,1.0,-1.33,4,0.5077657522609547,14,15,True,reject,blend50 sum_delta=-0.165 < MPES=10.0 | nonzero_gws_blend50=4 < 6 | p_sup_blend50=0.5078 > 0.10
+ext_33_a26_r20_k10,ext_33,-0.165,1.0,-1.33,4,0.5077657522609547,14,15,True,reject,blend50 sum_delta=-0.165 < MPES=10.0 | nonzero_gws_blend50=4 < 6 | p_sup_blend50=0.5078 > 0.10
+ext_33_a22_r20_k10,ext_33,-0.21,1.0,-1.42,3,0.5098839059633274,14,15,True,reject,blend50 sum_delta=-0.210 < MPES=10.0 | nonzero_gws_blend50=3 < 6 | p_sup_blend50=0.5099 > 0.10
+ext_23_a20_k4,ext_23,-1.29,0.0,-2.58,6,0.5343397949853332,14,15,True,reject,blend50 sum_delta=-1.290 < MPES=10.0 | p_sup_blend50=0.5343 > 0.10
+ext_23_a12_k4,ext_23,-4.745,-4.0,-5.49,5,0.6248850763866691,14,15,True,reject,realized sum_delta=-4.000 < 0.0 | blend50 sum_delta=-4.745 < MPES=10.0 | nonzero_gws_blend50=5 < 6 | p_sup_blend50=0.6249 > 0.10
+ext_33_a22_r33_k6,ext_33,-7.635,-7.0,-8.27,5,0.7190071658663415,14,15,True,reject,realized sum_delta=-7.000 < 0.0 | blend50 sum_delta=-7.635 < MPES=10.0 | nonzero_gws_blend50=5 < 6 | p_sup_blend50=0.7190 > 0.10
+ext_23_a15_k6,ext_23,-10.385,-11.0,-9.77,5,0.8078890866052005,14,15,True,reject,realized sum_delta=-11.000 < 0.0 | blend50 sum_delta=-10.385 < MPES=10.0 | nonzero_gws_blend50=5 < 6 | p_sup_blend50=0.8079 > 0.10
+ext_23_a16_k4,ext_23,-10.385,-11.0,-9.77,5,0.8078890866052005,14,15,True,reject,realized sum_delta=-11.000 < 0.0 | blend50 sum_delta=-10.385 < MPES=10.0 | nonzero_gws_blend50=5 < 6 | p_sup_blend50=0.8079 > 0.10
+ext_33_a18_r33_k6,ext_33,-13.255,-14.0,-12.51,4,0.8806644734624262,14,15,True,reject,realized sum_delta=-14.000 < 0.0 | blend50 sum_delta=-13.255 < MPES=10.0 | nonzero_gws_blend50=4 < 6 | p_sup_blend50=0.8807 > 0.10
+ext_33_a18_r25_k8,ext_33,-13.3,-14.0,-12.6,3,0.8815783049723479,14,15,True,reject,realized sum_delta=-14.000 < 0.0 | blend50 sum_delta=-13.300 < MPES=10.0 | nonzero_gws_blend50=3 < 6 | p_sup_blend50=0.8816 > 0.10

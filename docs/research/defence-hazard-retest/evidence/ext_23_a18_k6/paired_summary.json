@@ -1,0 +1,37 @@
+[
+  {
+    "champion": "def_xg_shrink_challenger",
+    "guardrail_passed": null,
+    "hac_p_sup_blend50": 0.27876175155042227,
+    "hard_core_guards_ok": true,
+    "micro_event_tail_ok": true,
+    "model": "ext_23_a18_k6",
+    "nonzero_delta_gws_blend50": 5,
+    "s1_dev_gate": {
+      "guards_passed": true,
+      "meets_mpes": false,
+      "meets_realized_noninferiority": true,
+      "meets_significance": false,
+      "meets_support": false,
+      "nonzero_delta_gws_blend50": 5,
+      "p_value_superiority_blend50": 0.27876175155042227,
+      "reasons": [
+        "blend50 sum_delta=6.180 < MPES=10.0",
+        "nonzero_gws_blend50=5 < 6",
+        "p_sup_blend50=0.2788 > 0.10"
+      ],
+      "status": "bundle_pool_eligible",
+      "sum_delta_blend50": 6.180000000000007,
+      "sum_delta_realized": 8.0
+    },
+    "s1_dev_gate_status": "bundle_pool_eligible",
+    "season": "2025-26",
+    "sum_delta_blend50": 6.180000000000007,
+    "sum_delta_hgw_decayed_blend50": 0.8891549253481337,
+    "sum_delta_hgw_decayed_process": 2.227468408035648,
+    "sum_delta_hgw_decayed_realized": -0.4491585573393806,
+    "sum_delta_process": 4.359999999999978,
+    "sum_delta_realized": 8.0,
+    "tiered_projection_guards_ok": true
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "model_version_hash": "96f3eddcc3690109bc5242c111b25ef816cbd1db8a4d7f9b204ac74d36ae64cd",
+  "protocol_hash": "f179dbd76395130f01e353e6027abe83cc7b300883cf0b1364d41196b9472936",
+  "sha256": {
+    "guard_margins.json": "df7c0df013896c772e955658238277723c3d49b0d233ed224eda201f7ebfcd31",
+    "paired_summary.json": "727013e7f1b2776a9279227d3cb444382bc1983e81e5c86ac4238f2e013260c8",
+    "prefix_parity.csv": "0ecabf212c9d0205e679c920335475c8d5122d8cfa0bdedd5c5ed39348ff2eee",
+    "projection_guards.csv": "18df6e7f4d81a2c44a9f45a1ab1257730f4705d5fef0adb9df00ca7b9bc2d727",
+    "summary.json": "d9eb5e2443eb11318d6deb4a7c502fe4b28032bb4304e83783056877e29d7322"
+  },
+  "source_sha256": "6dadf9fdf8132b1e45c66c29a494be3619b8da9a84a7a051606d4b65be537e6e",
+  "variant": "ext_33_a22_r33_k6"
+}
