@@ -1,0 +1,10 @@
+bundle,dropped_member,without_model,bundle_blend50,without_blend50,marginal_blend50,strictly_positive_loo,bundle_realized,without_realized,bundle_hgw_decayed_blend50,without_hgw_decayed_blend50
+e1_bundle_all3,m1_gkp_soft_w50,e1_bundle_no_gkp,-5.375,-7.15,1.775,True,-1.0,-4.0,17.428683,17.353869
+e1_bundle_all3,xmins_robust_med,e1_bundle_no_xmins,-5.375,7.835,-13.21,False,-1.0,4.0,17.428683,20.094794
+e1_bundle_all3,hdecay_070,e1_bundle_no_hdecay,-5.375,-2.52,-2.855,False,-1.0,2.0,17.428683,8.40465
+e1_bundle_no_gkp,xmins_robust_med,hdecay_070,-7.15,7.835,-14.985,False,-4.0,4.0,17.353869,17.885478
+e1_bundle_no_gkp,hdecay_070,xmins_robust_med,-7.15,3.55,-10.7,False,-4.0,7.0,17.353869,3.917364
+e1_bundle_no_xmins,m1_gkp_soft_w50,hdecay_070,7.835,7.835,0.0,False,4.0,4.0,20.094794,17.885478
+e1_bundle_no_xmins,hdecay_070,m1_gkp_soft_w50,7.835,0.02,7.815,True,4.0,1.0,20.094794,4.753256
+e1_bundle_no_hdecay,m1_gkp_soft_w50,xmins_robust_med,-2.52,3.55,-6.07,False,2.0,7.0,8.40465,3.917364
+e1_bundle_no_hdecay,xmins_robust_med,m1_gkp_soft_w50,-2.52,0.02,-2.54,False,2.0,1.0,8.40465,4.753256
