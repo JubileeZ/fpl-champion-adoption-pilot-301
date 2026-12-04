@@ -39,16 +39,17 @@ Full redo docs/research/champion-component-gap/scoring-rate-screens-283.md
 
 ### Metric Definitions & Direction
 
-| Metric | Symbol / Column | Definition / Formula | Direction | Ideal / Benchmark |
-| --- | --- | --- | --- | --- |
-| **Forecast Assist Bias vs xA** | `bias_vs_xa` (`s1_283_mid_assists_calibration.csv`) | $\mathrm{mean}(\hat{a}_{i} - \mathrm{xA}_{i})$ on aligned player-fixtures ($\hat{a}_i = \mathrm{xp\_assists}_i / 3.0$) | Closer to $0$ | $\approx 0.0$ if Champion predicts `xA` cleanly |
-| **Official vs xA Target Gap** | `actual_minus_xa` (`s1_283_mid_assists_calibration.csv`) | $\mathrm{mean}(a^{\mathrm{FPL}}_{i} - \mathrm{xA}_{i})$ separating FPL credit excess from `xA` rate error | Descriptive ($0$ if identical) | Explains bias mismatch (`+0.0101` all MID) |
-| **Causal Assist MSE Delta** | `delta_mse_vs_champ` (`s1_283_mid_assists_gap_predictability.csv`) | $\mathrm{mean}\bigl((\hat{a}_{\text{cand},i} - a^{\mathrm{FPL}}_i)^2 - (\hat{a}_{\text{champ},i} - a^{\mathrm{FPL}}_i)^2\bigr)$ | Lower $\downarrow$ (`< 0`) | `< 0` consistently across `early_mid` and `late` |
-| **Pct GWs MSE Improved** | `pct_gws_mse_improved` (`s1_283_mid_assists_gap_predictability.csv`) | $100 \times \frac{1}{G}\sum_{g=1}^G \mathbb{I}[\overline{\Delta\mathrm{MSE}}_g < 0]$ across evaluated GWs | Higher $\uparrow$ | `> 50%` consistently |
-| **GW-Clustered Paired p-value** | `gw_clustered_p_mse_improved` (`s1_283_mid_assists_gap_predictability.csv`) | One-sided t-test p-value on weekly mean $\overline{\Delta\mathrm{MSE}}_g < 0$ ($\mathrm{df}=G-1$) | Lower $\downarrow$ | `< 0.05` across segments |
-| **FWD Forecast Goal Bias** | `forecast_minus_actual` (`s1_283_fwd_goals_tail_sgw_dgw.csv`) | $\mathrm{mean}(\hat{g}_i - g^{\mathrm{actual}}_i)$ where $\hat{g}_i = \mathrm{xp\_goals}_i / 4.0$ | Closer to $0$ | Positive (`> 0`) triggers LOFO check |
-| **GW-Clustered Overpred p-value** | `gw_clustered_p_overpred` (`s1_283_fwd_goals_tail_sgw_dgw.csv`) | One-sided t-test p-value on weekly mean $\overline{\hat{g}_g - g_g} > 0$ ($\mathrm{df}=G-1$) | Diagnostic | `< 0.05` shows clustered tail overprediction |
-| **LOFO Persistence Flag** | `overprediction_persists` (`s1_283_fwd_goals_lofo.csv`) | $\mathbb{I}\bigl[\mathrm{mean}_{i: p_i \neq k}(\hat{g}_i - g^{\mathrm{actual}}_i) > 0\bigr]$ on remaining `SGW` `>£7.5m` forwards | Boolean (`True` needed to advance) | `True` for every dropped forward (`k`) |
+| Metric | Symbol / Column | Definition / Formula | Direction | Ideal / Benchmark | Description |
+| --- | --- | --- | --- | --- | --- |
+| **Forecast Assist Bias vs xA** | `bias_vs_xa` (`s1_283_mid_assists_calibration.csv`) | $\mathrm{mean}(\hat{a}_{i} - \mathrm{xA}_{i})$ on aligned player-fixtures ($\hat{a}_i = \mathrm{xp\_assists}_i / 3.0$) | Closer to $0$ | $\approx 0.0$ | Tests whether Champion predicts Opta `xA` cleanly |
+| **Official vs xA Target Gap** | `actual_minus_xa` (`s1_283_mid_assists_calibration.csv`) | $\mathrm{mean}(a^{\mathrm{FPL}}_{i} - \mathrm{xA}_{i})$ | Descriptive ($0$ if identical) | Explains mismatch | Separates FPL assist credit excess from `xA` rate error |
+| **Causal Assist MSE Delta** | `delta_mse_vs_champ` (`s1_283_mid_assists_gap_predictability.csv`) | $\mathrm{mean}\bigl((\hat{a}_{\text{cand},i} - a^{\mathrm{FPL}}_i)^2 - (\hat{a}_{\text{champ},i} - a^{\mathrm{FPL}}_i)^2\bigr)$ | Lower $\downarrow$ (`< 0`) | `< 0` in `early_mid` & `late` | Out-of-sample MSE gain over Champion on official assists |
+| **Causal Assist MAE Delta** | `delta_mae_vs_champ` (`s1_283_mid_assists_gap_predictability.csv`) | $\mathrm{mean}\bigl(|\hat{a}_{\text{cand},i} - a^{\mathrm{FPL}}_i| - |\hat{a}_{\text{champ},i} - a^{\mathrm{FPL}}_i|\bigr)$ | Lower $\downarrow$ (`< 0`) | `< 0` | Out-of-sample L1 accuracy check against Champion |
+| **Pct GWs MSE Improved** | `pct_gws_mse_improved` (`s1_283_mid_assists_gap_predictability.csv`) | $100 \times \frac{1}{G}\sum_{g=1}^G \mathbb{I}[\overline{\Delta\mathrm{MSE}}_g < 0]$ across evaluated GWs | Higher $\uparrow$ | `> 50%` consistently | Weekly repeatability across development GWs |
+| **GW-Clustered Paired p-value** | `gw_clustered_p_mse_improved` (`s1_283_mid_assists_gap_predictability.csv`) | One-sided t-test p-value on weekly mean $\overline{\Delta\mathrm{MSE}}_g < 0$ ($\mathrm{df}=G-1$) | Lower $\downarrow$ | `< 0.05` across segments | Statistical support for causal official-assist MSE gain |
+| **FWD Forecast Goal Bias** | `forecast_minus_actual` (`s1_283_fwd_goals_tail_sgw_dgw.csv`) | $\mathrm{mean}(\hat{g}_i - g^{\mathrm{actual}}_i)$ where $\hat{g}_i = \mathrm{xp\_goals}_i / 4.0$ | Closer to $0$ | Positive triggers LOFO | Measures mean signed goal overprediction in slice |
+| **GW-Clustered Overpred p-value** | `gw_clustered_p_overpred` (`s1_283_fwd_goals_tail_sgw_dgw.csv`) | One-sided t-test p-value on weekly mean $\overline{\hat{g}_g - g_g} > 0$ ($\mathrm{df}=G-1$) | Diagnostic | `< 0.05` | Significance of clustered positive tail overprediction |
+| **LOFO Persistence Flag** | `overprediction_persists` (`s1_283_fwd_goals_lofo.csv`) | $\mathbb{I}\bigl[\mathrm{mean}_{i: p_i \neq k}(\hat{g}_i - g^{\mathrm{actual}}_i) > 0\bigr]$ on remaining `SGW` `>£7.5m` forwards | Boolean (`True` needed to advance) | `True` for all dropped `k` | Verifies tail bias is not driven by a single forward |
 
 ## Project interpretation
 
@@ -57,15 +58,23 @@ Full redo docs/research/champion-component-gap/scoring-rate-screens-283.md
 - **Screen 1 advancement requires:** Opta `xA` well-predicted **AND** a non-locked causal predictor delivering repeatable improvement in official-assist forecasts across both `early_mid` (`GW5–19`) and `late` (`GW20–38`) `S-1` development gameweeks.
 - **Screen 2 advancement requires:** `>£7.5m` `SGW` upper-tail overprediction (`top_10pct` / `full_band`) persisting (`overprediction_persists == True`) with **every** individual forward removed in turn, without failing due to sparse sample size.
 
-### Candidate Ledger Eligibility Audit (`candidate_ledger.csv`)
-
-- **`dead` locks blocking naïve fixes:** position FPL-assist ratio `atk_01` (`2027-09-29`), assist finishing offsets `off_k900`/`off_k1800`/`off_k3600` (`2027-09-28`), club-coherent assist mass `ATK-02` (`2027-09-30`), adaptive LOO assist finishing `adaptive_assists_challenger` (`2027-10-29`), sharp xG slope / unsharp rate calibration `sharp_*` (`2027-09-28`) & `calibrated_rate_challenger` (`2027-10-01`), flat MID/FWD goal scaling `mid_goal_*`/`fwd_goal_*` (`2027-09-28`), and `static_goals_a` (`2027-11-24`).
-- **`open` existing assist rows:** `static_assists_a` (`-10` certified `S-1` net, non-locked) and `EXT-40`/`EXT-41` (`GW1–4` attack diagnostics only).
-
 ### Practical implications
 
-- **Neither `#283` hypothesis advances to `S-1` paired MILP prototyping (`Do Not Advance` / `inconclusive`, zero `S-2` looks spent).**
-- With E1 (`#271`) and `#283` screens complete, the `S-1` Complementary Bundle Pool holds three eligible Layer 1 minutes levers (`hdecay_070`, `xmins_robust_med`, `m1_gkp_soft_w50`) ready for the `S-1` leave-one-out Complementary Bundle step on Map `#263`.
+- Opta `xA` prediction accuracy in `def_xg_shrink_challenger` does not need recalibration (`+0.000527` `bias_vs_xa`), while zero-minute/unassisted dilution causes naïve official-assist re-targeting to regress `late` MSE and MAE.
+- Premium-FWD goal overprediction in `S-1` is overwhelmingly a single-player `Haaland` tail effect rather than a broad `>£7.5m` positional flaw.
+
+## Decision
+
+**Verdict**: **Do Not Advance** either `#283` hypothesis (`inconclusive` diagnostic records; zero `S-1` candidate prototype created and zero `S-2` looks spent).
+
+**Recommended action**:
+- Record `scoring_rate_screen_283_mid_assists` and `scoring_rate_screen_283_fwd_goals` as `inconclusive` (blank `revisit_after`, no dead lock) in `candidate_ledger.csv`.
+- Respect existing active `dead` locks: position FPL-assist ratio `atk_01` (`2027-09-29`), assist finishing offsets `off_k900`/`off_k1800`/`off_k3600` (`2027-09-28`), club-coherent assist mass `ATK-02` (`2027-09-30`), adaptive LOO assist finishing `adaptive_assists_challenger` (`2027-10-29`), sharp xG slope / unsharp rate calibration `sharp_*` (`2027-09-28`) & `calibrated_rate_challenger` (`2027-10-01`), flat MID/FWD goal scaling `mid_goal_*`/`fwd_goal_*` (`2027-09-28`), and `static_goals_a` (`2027-11-24`). Note existing `open` rows `static_assists_a` (`-10` certified `S-1` net) and `EXT-40`/`EXT-41`.
+- Proceed directly to Map `#263` **Complementary Bundling** using the three eligible E1 Layer 1 minutes levers (`hdecay_070`, `xmins_robust_med`, `m1_gkp_soft_w50`) via `S-1`-only leave-one-out checks.
+
+**Trigger / kill switch**:
+- Re-open Screen 1 only if causal event-level FPL assist-credit data becomes available or an untried non-locked predictor beats `champion_xa_glm` on both `early_mid` and `late` pre-deadline `all_mid_fixtures` without MAE regression.
+- Re-open Screen 2 only when dense non-Haaland `>£7.5m` `top_10pct` `SGW` data accumulates (`>= 10` fixtures across `>= 4` players) or after `sharp_*` (`2027-09-28`) lock expiry.
 
 ## Findings
 

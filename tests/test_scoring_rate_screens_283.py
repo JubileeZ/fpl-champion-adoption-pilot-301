@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-_RUNNER_PATH = Path(__file__).resolve().parents[1] / "docs/research/champion-component-gap/scoring_rate_screens_283.py"
+_RUNNER_PATH: Path = Path(__file__).resolve().parents[1] / "docs/research/champion-component-gap/scoring_rate_screens_283.py"
 
 
 def _load_runner() -> ModuleType:

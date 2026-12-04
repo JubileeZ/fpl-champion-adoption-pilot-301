@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT: Path = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -47,22 +47,19 @@ from models.multi_feature_assist_challenger import (  # noqa: E402
     _poisson_ridge,
 )
 
-OUT_DIR = Path(__file__).resolve().parent
-S1_DATA_DIR = ROOT / "data/archive/2025-26/processed"
-S1_SEED_DIR = ROOT / "data/archive/2024-25/processed"
+OUT_DIR: Path = Path(__file__).resolve().parent
+S1_DATA_DIR: Path = ROOT / "data/archive/2025-26/processed"
+S1_SEED_DIR: Path = ROOT / "data/archive/2024-25/processed"
 
-_PRICE_BINS = [-np.inf, 50.0, 75.0, np.inf]
-_PRICE_LABELS = ["<=5.0", "5.1-7.5", ">7.5"]
-_JOIN_KEYS = ["player_id", "fixture_id", "gameweek_id"]
-_RIDGE_COLS = (
-    "log_proj_mins",
-    "log_per90_xa",
-    "log_per90_xg",
-    "log_attack_mult",
-    "is_home_f",
-    "now_cost_m",
-    "forecast_assists",
-)
+_GKP_POS: int = 1
+_MID_POS: int = 3
+_FWD_POS: int = 4
+_ASSIST_PTS: float = 3.0
+_FWD_GOAL_PTS: float = 4.0
+_PREMIUM_COST_THRESHOLD: float = 75.0
+_PRICE_BINS: list[float] = [-np.inf, 50.0, _PREMIUM_COST_THRESHOLD, np.inf]
+_PRICE_LABELS: list[str] = ["<=5.0", "5.1-7.5", ">7.5"]
+_JOIN_KEYS: list[str] = ["player_id", "fixture_id", "gameweek_id"]
 
 METHOD_ELIGIBILITY: dict[str, str] = {
     "champion_xa_glm": "baseline",
@@ -218,9 +215,9 @@ def join_causal_forecasts_with_actuals(
     for target_col in ("actual_minutes", "actual_goals", "actual_assists", "actual_xg", "actual_xa", "actual_creativity"):
         joined[target_col] = pd.to_numeric(joined.get(target_col, 0.0), errors="coerce").fillna(0.0).astype(float)
 
-    joined["forecast_assists"] = pd.to_numeric(joined["xp_assists"], errors="coerce").fillna(0.0) / 3.0
-    joined["forecast_goals"] = pd.to_numeric(joined["xp_goals"], errors="coerce").fillna(0.0) / 4.0
-    joined["now_cost"] = pd.to_numeric(joined["now_cost"], errors="coerce").fillna(0.0)
+    joined["forecast_assists"] = _num_arr(joined, "xp_assists") / _ASSIST_PTS
+    joined["forecast_goals"] = _num_arr(joined, "xp_goals") / _FWD_GOAL_PTS
+    joined["now_cost"] = _num_arr(joined, "now_cost")
     joined["price_tier"] = pd.cut(joined["now_cost"], bins=_PRICE_BINS, labels=_PRICE_LABELS).astype(str)
 
     # Audit played rows missed by causal pre-deadline club lag
@@ -260,10 +257,20 @@ def _calibration_metrics(slice_df: pd.DataFrame, *, pool: str, price_tier: str, 
     }
 
 
+def _num_arr(df: pd.DataFrame, col: str, default: float = 0.0) -> np.ndarray:
+    """Return finite float64 numpy array for column ``col``."""
+    return pd.to_numeric(df[col], errors="coerce").fillna(default).to_numpy(dtype=float)
+
+
+def _appeared_pool(df: pd.DataFrame) -> pd.DataFrame:
+    """Subset fixtures where player recorded positive actual minutes."""
+    return df[df["actual_minutes"] > 0]
+
+
 def compute_mid_assists_calibration(joined_df: pd.DataFrame) -> pd.DataFrame:
     """Compute MID assist calibration vs recorded Opta ``actual_xa`` and official ``actual_assists``."""
-    mid = joined_df[joined_df["position_id"] == 3].copy()
-    pools = {"all_mid_fixtures": mid, "appeared_mid_fixtures": mid[mid["actual_minutes"] > 0]}
+    mid = joined_df[joined_df["position_id"] == _MID_POS].copy()
+    pools = {"all_mid_fixtures": mid, "appeared_mid_fixtures": _appeared_pool(mid)}
     rows: list[dict[str, Any]] = []
     for pool_name, pool_df in pools.items():
         if pool_df.empty:
@@ -294,13 +301,13 @@ def _fit_linear_ridge(x: np.ndarray, y: np.ndarray, lam: float = 50.0) -> tuple[
 
 def _ridge_design_matrix(df: pd.DataFrame) -> np.ndarray:
     return np.column_stack([
-        np.log1p(pd.to_numeric(df["projected_minutes"], errors="coerce").fillna(0.0).to_numpy(dtype=float)),
-        np.log(np.maximum(pd.to_numeric(df["per90_xa"], errors="coerce").fillna(0.0).to_numpy(dtype=float), 0.01)),
-        np.log(np.maximum(pd.to_numeric(df["per90_xg"], errors="coerce").fillna(0.0).to_numpy(dtype=float), 0.01)),
-        np.log(np.maximum(pd.to_numeric(df["attack_multiplier"], errors="coerce").fillna(1.0).to_numpy(dtype=float), 0.25)),
+        np.log1p(_num_arr(df, "projected_minutes")),
+        np.log(np.maximum(_num_arr(df, "per90_xa"), 0.01)),
+        np.log(np.maximum(_num_arr(df, "per90_xg"), 0.01)),
+        np.log(np.maximum(_num_arr(df, "attack_multiplier", 1.0), 0.25)),
         pd.Series(df["is_home"]).astype(float).fillna(0.0).to_numpy(dtype=float),
-        pd.to_numeric(df["now_cost"], errors="coerce").fillna(50.0).to_numpy(dtype=float) / 100.0,
-        pd.to_numeric(df["forecast_assists"], errors="coerce").fillna(0.0).to_numpy(dtype=float),
+        _num_arr(df, "now_cost", 50.0) / 100.0,
+        _num_arr(df, "forecast_assists"),
     ])
 
 
@@ -325,6 +332,24 @@ def _history_for_poisson(joined_df: pd.DataFrame, perf_df: pd.DataFrame | None) 
     })
 
 
+def _poisson_feature_block(
+    meta: dict[str, np.ndarray],
+    hist_slice: pd.DataFrame,
+    positions: pd.Series,
+    player_ids: np.ndarray,
+    own_clubs: np.ndarray,
+    opp_clubs: np.ndarray,
+    clubs: pd.DataFrame,
+    league: float,
+) -> pd.DataFrame:
+    """Assemble Champion-matching Poisson GLM design rows with attached causal club strengths."""
+    frame = pd.concat([
+        pd.DataFrame(meta),
+        _player_asof(hist_slice, positions, pd.unique(player_ids)).reindex(player_ids).reset_index(drop=True),
+    ], axis=1)
+    return _attach_club(frame, own_clubs, opp_clubs, clubs, league)
+
+
 def _precompute_poisson_train_chunks(
     hist: pd.DataFrame,
     positions: pd.Series,
@@ -347,17 +372,20 @@ def _precompute_poisson_train_chunks(
             continue
         clubs, league = _club_asof(club_fx, gw_int)
         own = club_of.reindex(pd.MultiIndex.from_arrays([target["fixture_id"], target["opponent_club_id"]])).to_numpy()
-        frame = pd.concat([
-            pd.DataFrame({
+        chunks[gw_int] = _poisson_feature_block(
+            {
                 "minutes": target["minutes"].to_numpy(),
                 "y": target["assists"].to_numpy(),
                 "home": target["was_home"].astype(bool).to_numpy(),
-            }),
-            _player_asof(p_sub, positions, target["player_id"].unique())
-            .reindex(target["player_id"].to_numpy())
-            .reset_index(drop=True),
-        ], axis=1)
-        chunks[gw_int] = _attach_club(frame, own, target["opponent_club_id"].to_numpy(), clubs, league)
+            },
+            p_sub,
+            positions,
+            target["player_id"].to_numpy(),
+            own,
+            target["opponent_club_id"].to_numpy(),
+            clubs,
+            league,
+        )
     return chunks, club_fx
 
 
@@ -380,7 +408,7 @@ def _causal_poisson_official_gw(
     if not train_parts:
         return gw_mid["forecast_assists"].to_numpy(dtype=float)
     train = pd.concat(train_parts, ignore_index=True)
-    train = train[train["position"] != 1]
+    train = train[train["position"] != _GKP_POS]
     if len(train) < min_train_rows:
         return gw_mid["forecast_assists"].to_numpy(dtype=float)
 
@@ -390,107 +418,32 @@ def _causal_poisson_official_gw(
     beta = _poisson_ridge((z - mu) / sd, train["y"].to_numpy(dtype=float), offset, _RIDGE_LAMBDA)
 
     clubs, league = _club_asof(club_fx, gw)
-    pred_frame = pd.concat([
-        pd.DataFrame({
+    pred_frame = _poisson_feature_block(
+        {
             "player_id": gw_mid["player_id"].to_numpy(),
             "home": gw_mid["is_home"].astype(bool).to_numpy(),
-        }),
-        _player_asof(prior_hist, positions, gw_mid["player_id"].unique())
-        .reindex(gw_mid["player_id"].to_numpy())
-        .reset_index(drop=True),
-    ], axis=1)
-    pred_frame = _attach_club(pred_frame, gw_mid["club_id"].to_numpy(), gw_mid["opponent_id"].to_numpy(), clubs, league)
+        },
+        prior_hist,
+        positions,
+        gw_mid["player_id"].to_numpy(),
+        gw_mid["club_id"].to_numpy(),
+        gw_mid["opponent_id"].to_numpy(),
+        clubs,
+        league,
+    )
     p_log_base, p_z = _design(pred_frame)
     rates = np.exp(p_log_base) * np.clip(np.exp(beta[0] + ((p_z - mu) / sd) @ beta[1:]), *_MULT_CLIP)
     return np.clip(rates * gw_mid["projected_minutes"].to_numpy(dtype=float) / 90.0, 0.0, None)
 
 
-def evaluate_mid_gap_predictability(
-    joined_df: pd.DataFrame,
-    *,
-    perf_df: pd.DataFrame | None = None,
-    eval_start_gw: int = 5,
-    eval_end_gw: int = 38,
-    min_train_gws: int = 3,
-    min_train_rows: int = 200,
-) -> pd.DataFrame:
-    """Evaluate strictly causal expanding-window MID official-assist predictors against Champion."""
-    mid = joined_df[joined_df["position_id"] == 3].copy()
-    hist = _history_for_poisson(joined_df, perf_df)
-    positions = joined_df.drop_duplicates("player_id").set_index("player_id")["position_id"]
-
-    eval_gws = sorted(gw for gw in mid["gameweek_id"].unique() if eval_start_gw <= int(gw) <= eval_end_gw)
-    max_eval_gw = int(eval_gws[-1]) if eval_gws else 0
-    train_chunks, club_fx = _precompute_poisson_train_chunks(hist, positions, max_train_gw=max_eval_gw)
-    pred_records: list[pd.DataFrame] = []
-
-    for gw in eval_gws:
-        gw_i = int(gw)
-        gw_df = mid[mid["gameweek_id"] == gw_i].copy()
-        prior_all = mid[mid["gameweek_id"] < gw_i]
-        prior_app = prior_all[prior_all["actual_minutes"] > 0]
-        champ = gw_df["forecast_assists"].to_numpy(dtype=float)
-        proj_mins = gw_df["projected_minutes"].to_numpy(dtype=float)
-
-        # 1. Ledger-locked pooled ratio (official assists / recorded xA over prior appeared MID rows)
-        xa_sum = float(prior_app["actual_xa"].sum())
-        ratio = float(prior_app["actual_assists"].sum()) / xa_sum if xa_sum > 1e-6 else 1.0
-        gw_df["mid_pooled_ratio"] = np.clip(champ * np.clip(ratio, 0.25, 4.0), 0.0, None)
-
-        # 2. Pooled additive gap scaled by projected minutes
-        prior_mins = float(prior_app["actual_minutes"].mean()) if not prior_app.empty else 75.0
-        mean_gap = float((prior_app["actual_assists"] - prior_app["actual_xa"]).mean()) if not prior_app.empty else 0.0
-        gw_df["mid_pooled_additive"] = np.clip(champ + mean_gap * (proj_mins / max(prior_mins, 1.0)), 0.0, None)
-
-        # 3. Ledger-locked player-level shrunk assist-xA offset (K=900)
-        if prior_app.empty:
-            gw_df["player_shrunk_gap_k900"] = champ
-        else:
-            p_agg = prior_app.groupby("player_id").agg(
-                ast=("actual_assists", "sum"),
-                xa=("actual_xa", "sum"),
-                mins=("actual_minutes", "sum"),
-            )
-            p_off = ((p_agg["ast"] - p_agg["xa"]) * 90.0 / (p_agg["mins"] + 900.0)).to_dict()
-            off_per90 = gw_df["player_id"].map(p_off).fillna(0.0).to_numpy(dtype=float)
-            gw_df["player_shrunk_gap_k900"] = np.clip(champ + off_per90 * (proj_mins / 90.0), 0.0, None)
-
-        # 4. Eligible causal ridge predicting (assists - expected_assists) on prior appeared MID rows
-        if len(prior_app) >= max(10, min_train_rows // 10):
-            x_tr = _ridge_design_matrix(prior_app)
-            y_tr = (prior_app["actual_assists"] - prior_app["actual_xa"]).to_numpy(dtype=float)
-            beta, mean_x, sd_x = _fit_linear_ridge(x_tr, y_tr, lam=50.0)
-            x_te = _ridge_design_matrix(gw_df)
-            pred_gap = beta[0] + ((x_te - mean_x) / sd_x) @ beta[1:]
-            gw_df["causal_ridge_gap_proxy"] = np.clip(champ + pred_gap, 0.0, None)
-        else:
-            gw_df["causal_ridge_gap_proxy"] = champ
-
-        # 5. Eligible Champion Poisson GLM covariate/offset structure re-targeted to official assists
-        prior_hist = hist[hist["gameweek_id"] < gw_i]
-        gw_df["causal_poisson_official_assists"] = _causal_poisson_official_gw(
-            gw_i,
-            gw_df,
-            prior_hist,
-            positions,
-            train_chunks,
-            club_fx,
-            min_train_gws=min_train_gws,
-            min_train_rows=min_train_rows,
-        )
-        gw_df["champion_xa_glm"] = champ
-        pred_records.append(gw_df)
-
-    full_pred = pd.concat(pred_records, ignore_index=True)
+def _aggregate_mid_gap_segments(full_pred: pd.DataFrame, *, eval_start_gw: int, eval_end_gw: int) -> pd.DataFrame:
+    """Aggregate causal MID official-assist predictions across pools, segments, and GW clusters."""
     segments = [
         ("full", eval_start_gw, eval_end_gw),
         ("early_mid", max(eval_start_gw, 5), min(eval_end_gw, 19)),
         ("late", max(eval_start_gw, 20), eval_end_gw),
     ]
-    pools = {
-        "all_mid_fixtures": full_pred,
-        "appeared_mid_fixtures": full_pred[full_pred["actual_minutes"] > 0],
-    }
+    pools = {"all_mid_fixtures": full_pred, "appeared_mid_fixtures": _appeared_pool(full_pred)}
     methods = [
         "champion_xa_glm",
         "mid_pooled_ratio",
@@ -544,6 +497,86 @@ def evaluate_mid_gap_predictability(
     return pd.DataFrame(out_rows)
 
 
+def evaluate_mid_gap_predictability(
+    joined_df: pd.DataFrame,
+    *,
+    perf_df: pd.DataFrame | None = None,
+    eval_start_gw: int = 5,
+    eval_end_gw: int = 38,
+    min_train_gws: int = 3,
+    min_train_rows: int = 200,
+) -> pd.DataFrame:
+    """Evaluate strictly causal expanding-window MID official-assist predictors against Champion."""
+    mid = joined_df[joined_df["position_id"] == _MID_POS].copy()
+    hist = _history_for_poisson(joined_df, perf_df)
+    positions = joined_df.drop_duplicates("player_id").set_index("player_id")["position_id"]
+
+    eval_gws = sorted(gw for gw in mid["gameweek_id"].unique() if eval_start_gw <= int(gw) <= eval_end_gw)
+    max_eval_gw = int(eval_gws[-1]) if eval_gws else 0
+    train_chunks, club_fx = _precompute_poisson_train_chunks(hist, positions, max_train_gw=max_eval_gw)
+    pred_records: list[pd.DataFrame] = []
+
+    for gw in eval_gws:
+        gw_i = int(gw)
+        gw_df = mid[mid["gameweek_id"] == gw_i].copy()
+        prior_all = mid[mid["gameweek_id"] < gw_i]
+        prior_app = _appeared_pool(prior_all)
+        champ = gw_df["forecast_assists"].to_numpy(dtype=float)
+        proj_mins = gw_df["projected_minutes"].to_numpy(dtype=float)
+
+        # 1. Ledger-locked pooled ratio (official assists / recorded xA over prior appeared MID rows)
+        xa_sum = float(prior_app["actual_xa"].sum())
+        ratio = float(prior_app["actual_assists"].sum()) / xa_sum if xa_sum > 1e-6 else 1.0
+        gw_df["mid_pooled_ratio"] = np.clip(champ * np.clip(ratio, 0.25, 4.0), 0.0, None)
+
+        # 2. Pooled additive gap scaled by projected minutes
+        prior_mins = float(prior_app["actual_minutes"].mean()) if not prior_app.empty else 75.0
+        mean_gap = float((prior_app["actual_assists"] - prior_app["actual_xa"]).mean()) if not prior_app.empty else 0.0
+        gw_df["mid_pooled_additive"] = np.clip(champ + mean_gap * (proj_mins / max(prior_mins, 1.0)), 0.0, None)
+
+        # 3. Ledger-locked player-level shrunk assist-xA offset (K=900)
+        if prior_app.empty:
+            gw_df["player_shrunk_gap_k900"] = champ
+        else:
+            p_agg = prior_app.groupby("player_id").agg(
+                ast=("actual_assists", "sum"),
+                xa=("actual_xa", "sum"),
+                mins=("actual_minutes", "sum"),
+            )
+            p_off = ((p_agg["ast"] - p_agg["xa"]) * 90.0 / (p_agg["mins"] + 900.0)).to_dict()
+            off_per90 = gw_df["player_id"].map(p_off).fillna(0.0).to_numpy(dtype=float)
+            gw_df["player_shrunk_gap_k900"] = np.clip(champ + off_per90 * (proj_mins / 90.0), 0.0, None)
+
+        # 4. Eligible causal ridge predicting (assists - expected_assists) on prior appeared MID rows
+        if len(prior_app) >= max(10, min_train_rows // 10):
+            x_tr = _ridge_design_matrix(prior_app)
+            y_tr = (prior_app["actual_assists"] - prior_app["actual_xa"]).to_numpy(dtype=float)
+            beta, mean_x, sd_x = _fit_linear_ridge(x_tr, y_tr, lam=50.0)
+            x_te = _ridge_design_matrix(gw_df)
+            pred_gap = beta[0] + ((x_te - mean_x) / sd_x) @ beta[1:]
+            gw_df["causal_ridge_gap_proxy"] = np.clip(champ + pred_gap, 0.0, None)
+        else:
+            gw_df["causal_ridge_gap_proxy"] = champ
+
+        # 5. Eligible Champion Poisson GLM covariate/offset structure re-targeted to official assists
+        prior_hist = hist[hist["gameweek_id"] < gw_i]
+        gw_df["causal_poisson_official_assists"] = _causal_poisson_official_gw(
+            gw_i,
+            gw_df,
+            prior_hist,
+            positions,
+            train_chunks,
+            club_fx,
+            min_train_gws=min_train_gws,
+            min_train_rows=min_train_rows,
+        )
+        gw_df["champion_xa_glm"] = champ
+        pred_records.append(gw_df)
+
+    full_pred = pd.concat(pred_records, ignore_index=True)
+    return _aggregate_mid_gap_segments(full_pred, eval_start_gw=eval_start_gw, eval_end_gw=eval_end_gw)
+
+
 def _summarize_fwd_slice(
     slice_df: pd.DataFrame,
     *,
@@ -580,11 +613,11 @@ def _summarize_fwd_slice(
 
 def compute_fwd_goals_tail_sgw_dgw(joined_df: pd.DataFrame) -> pd.DataFrame:
     """Rank per-fixture FWD goal forecasts and report top-10% + full-band SGW vs DGW errors."""
-    fwd = joined_df[joined_df["position_id"] == 4].copy()
-    bands = {">7.5": fwd[fwd["now_cost"] > 75.0], "all_fwd": fwd}
+    fwd = joined_df[joined_df["position_id"] == _FWD_POS].copy()
+    bands = {">7.5": fwd[fwd["now_cost"] > _PREMIUM_COST_THRESHOLD], "all_fwd": fwd}
     rows: list[dict[str, Any]] = []
     for band_name, band_df in bands.items():
-        pools = {"all_fixtures": band_df, "appeared_fixtures": band_df[band_df["actual_minutes"] > 0]}
+        pools = {"all_fixtures": band_df, "appeared_fixtures": _appeared_pool(band_df)}
         for pool_name, pool_df in pools.items():
             if pool_df.empty:
                 continue
@@ -612,8 +645,8 @@ def compute_fwd_goals_tail_sgw_dgw(joined_df: pd.DataFrame) -> pd.DataFrame:
 
 def compute_fwd_goals_lofo(joined_df: pd.DataFrame) -> pd.DataFrame:
     """Run Leave-One-Forward-Out (LOFO) persistence check on ``>£7.5m`` SGW goals."""
-    prem_fwd = joined_df[(joined_df["position_id"] == 4) & (joined_df["now_cost"] > 75.0)].copy()
-    pools = {"all_fixtures": prem_fwd, "appeared_fixtures": prem_fwd[prem_fwd["actual_minutes"] > 0]}
+    prem_fwd = joined_df[(joined_df["position_id"] == _FWD_POS) & (joined_df["now_cost"] > _PREMIUM_COST_THRESHOLD)].copy()
+    pools = {"all_fixtures": prem_fwd, "appeared_fixtures": _appeared_pool(prem_fwd)}
     rows: list[dict[str, Any]] = []
     for pool_name, pool_df in pools.items():
         if pool_df.empty:
