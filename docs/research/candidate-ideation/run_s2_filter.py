@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-import fcntl
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -43,6 +43,13 @@ from s2_historical_replay_inputs import AMENDMENTS, SEASON, stage_s2_inputs
 
 DAYS = list(range(1, 39))
 _PROTOTYPES = REPO / "docs/research/candidate-ideation/prototypes"
+_RETEST_PROTOTYPES = REPO / "docs/research/non-minutes-legacy-retest/prototypes"
+_RETEST_LANES = {
+    _RETEST_PROTOTYPES / "assists/prototypes.py": "static_assists_a",
+    _RETEST_PROTOTYPES / "defence/prototypes.py": "ext_23",
+    _RETEST_PROTOTYPES / "two_part_goals/prototypes.py": "ext_38",
+    _RETEST_PROTOTYPES / "defender_goals/prototypes.py": "ext_20",
+}
 _LOOKS = REPO / ".tmp/agent/explore-candidate/pre-slate/s2_filter"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 
@@ -159,6 +166,17 @@ def select_development_finalist(results: list[dict[str, Any]]) -> dict[str, Any]
     return chosen
 
 
+def resolve_prototype_lane(path: Path) -> tuple[Path, str]:
+    """Bind a reviewed source path to its existing hypothesis-family reservation."""
+    source = path.resolve()
+    if path in _RETEST_LANES:
+        if source == path:
+            return source, _RETEST_LANES[path]
+    elif source.name == "prototypes.py" and source.parent.parent == _PROTOTYPES:
+        return source, source.parent.name
+    raise ValueError("Pinned candidate source must identify a canonical prototype lane")
+
+
 def _verified_selection(path: Path) -> FrozenSelection:
     path = path.resolve()
     raw_pin = path.read_bytes()
@@ -166,15 +184,7 @@ def _verified_selection(path: Path) -> FrozenSelection:
     champion, champion_constructor, champion_source = champion_factory()
     if pin["schema_version"] != 1 or pin["champion"] != champion:
         raise ValueError("Stale or incompatible Dev selection")
-    source = (REPO / pin["prototype_path"]).resolve()
-    if (
-        not source.is_relative_to(_PROTOTYPES)
-        or source.name != "prototypes.py"
-        or source.parent.parent != _PROTOTYPES
-    ):
-        raise ValueError(
-            "Pinned candidate source must identify a canonical prototype lane"
-        )
+    source, lane = resolve_prototype_lane(REPO / pin["prototype_path"])
     grid = reviewed_grid(source, pin["source_sha256"])
     if champion in grid:
         raise ValueError("Reviewed grid collides with the confirmed Champion")
@@ -274,7 +284,7 @@ def _verified_selection(path: Path) -> FrozenSelection:
     return FrozenSelection(
         sha256(raw_pin).hexdigest(),
         core_hash,
-        source.parent.name,
+        lane,
         {
             "champion": ReviewedModel(
                 champion, champion_constructor, champion_source, champion_version
@@ -341,20 +351,50 @@ def _protocol_hash(attempt_digest: str, seed: Path) -> str:
     ).hexdigest()
 
 
+@contextmanager
+def historical_run_lock(path: Path) -> Iterator[None]:
+    """Acquire the existing runner lock without waiting or removing its file."""
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            return
+
+        import fcntl
+
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def _reserve_json(path: Path, payload: dict[str, Any]) -> None:
     """Install a fully written reservation atomically without replacing a prior look."""
     encoded = _canonical_bytes(payload)
-    with NamedTemporaryFile(dir=path.parent) as handle:
-        handle.write(encoded)
-        handle.flush()
-        os.fsync(handle.fileno())
+    handle = NamedTemporaryFile(dir=path.parent, delete=False)
+    temporary = Path(handle.name)
+    try:
+        with handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
         try:
-            os.link(handle.name, path)
+            if os.name == "nt":
+                # Windows rename fails when the destination already exists.
+                temporary.rename(path)
+            else:
+                os.link(temporary, path)
         except FileExistsError:
             if path.is_symlink() or path.read_bytes() != encoded:
                 raise ValueError(
                     f"Incompatible S-2 look already reserved at {path}"
                 ) from None
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def verified_s2_directories(
@@ -432,8 +472,7 @@ def main() -> None:
     if work.resolve() != work or (work / "replays").resolve() != work / "replays":
         raise ValueError("S-2 replay path must remain under its reserved arm")
     work.mkdir(exist_ok=True)
-    with (work / ".arm.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with historical_run_lock(work / ".arm.lock"):
         manifest, seed = stage_s2_inputs(work)
         attempt_digest = sha256(_canonical_bytes(attempt)).hexdigest()
         _reserve_json(

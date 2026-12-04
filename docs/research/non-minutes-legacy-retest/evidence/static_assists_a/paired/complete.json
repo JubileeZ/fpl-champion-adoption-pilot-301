@@ -1,0 +1,15 @@
+{
+  "model": "static_assists_a",
+  "model_version_hash": "767161a43775c60bde5e2b64aae85b79b8eff3288f3f08ba9730ebf245d16f89",
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "sha256": {
+    "common_state_weekly_scores.csv": "2155cc7c405d7c842191d6800cfaa3176796ce8877970a92c34f182b6cafe57a",
+    "guard_margins.json": "df7c0df013896c772e955658238277723c3d49b0d233ed224eda201f7ebfcd31",
+    "paired_summary.json": "580204e45375414023350fd2f97ed166f21f62302883ca777c7b1099a38497ea",
+    "prefix_parity.csv": "f4b4228d2b22e4cb3cfe452b6aab0a8979c8223be1629b8a2f3833b4b9d31f02",
+    "projection_effects.json": "2cac7beba0238fb963cfa819ea5912815a7da110d121b8470bd659d758e18c9d",
+    "projection_guards.csv": "5271062353ba4a4525ec23960cd6cd9600a88e2fb00d6c23f38aa3cacd4146a8",
+    "summary.json": "6a3026c8c46bcbfc03d6339c7f59a3f4e01d80024a32ceabf3aabfaa1d1f918f"
+  },
+  "source_sha256": "99aac41065c2669280d072d21f1e032f400706b4e5b934f3bc0195bfb6efe11b"
+}

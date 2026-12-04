@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import replace
 from decimal import Decimal
 from importlib import import_module
@@ -391,6 +392,63 @@ def test_filter_reservation_requires_current_paired_development_evidence(
     ])["model"] == "candidate"
 
 
+def test_historical_filter_reservation_is_idempotent_and_preserves_first_payload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    topic = Path(__file__).resolve().parents[1] / "docs/research/candidate-ideation"
+    monkeypatch.syspath_prepend(str(topic))
+    runner = import_module("run_s2_filter")
+    reservation = tmp_path / "attempt.json"
+    first = {"candidate": "chosen", "season": "2024-25"}
+
+    runner._reserve_json(reservation, first)
+    runner._reserve_json(reservation, {"season": "2024-25", "candidate": "chosen"})
+    with pytest.raises(ValueError, match="Incompatible S-2 look already reserved"):
+        runner._reserve_json(reservation, {**first, "candidate": "different"})
+
+    assert json.loads(reservation.read_bytes()) == first
+    assert list(tmp_path.iterdir()) == [reservation]
+
+
+def test_historical_run_locks_reject_concurrent_process_and_allow_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    repo = Path(__file__).resolve().parents[1]
+    topic = repo / "docs/research/candidate-ideation"
+    monkeypatch.syspath_prepend(str(topic))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(repo), str(topic))))
+    runner = import_module("run_s2_filter")
+    paths = [tmp_path / name for name in (".arm.lock", ".lock")]
+    contender = [sys.executable, "-c", """
+from pathlib import Path
+import sys
+from run_s2_filter import historical_run_lock
+
+for lock_path in sys.argv[1:]:
+    try:
+        with historical_run_lock(Path(lock_path)):
+            print("acquired")
+    except OSError:
+        print("busy")
+""", *map(str, paths)]
+
+    with ExitStack() as owners:
+        for path in paths:
+            if os.name == "nt":
+                owners.enter_context(runner.historical_run_lock(path))
+            else:
+                import fcntl
+
+                legacy_handle = owners.enter_context(path.open("a"))
+                fcntl.flock(legacy_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        blocked = subprocess.run(contender, capture_output=True, text=True, check=True, timeout=60)
+
+    resumed = subprocess.run(contender, capture_output=True, text=True, check=True, timeout=60)
+    assert blocked.stdout.splitlines() == ["busy", "busy"]
+    assert resumed.stdout.splitlines() == ["acquired", "acquired"]
+    assert all(path.is_file() for path in paths)
+
+
 def test_guardrail_rejects_relabeling_one_replay_as_three_calendars(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -428,6 +486,7 @@ def test_research_runners_cli_help_and_imports_clean() -> None:
     runners = (
         repo / "docs/research/candidate-ideation/run_s1_replay.py",
         repo / "docs/research/candidate-ideation/run_s2_filter.py",
+        repo / "docs/research/candidate-ideation/run_s2_incumbent_diagnostic.py",
         repo / "docs/research/candidate-ideation/compare_historical_replays.py",
         repo / "docs/research/candidate-ideation/audit_historical_prefix.py",
         repo / "docs/research/internal-minutes-baseline/track_a_v2_runner.py",
