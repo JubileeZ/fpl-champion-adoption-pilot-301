@@ -40,7 +40,7 @@ User guides, operator manuals, and layout architecture for the unified Streamlit
 Empirical investigations, statistical promotion gates, and model exploration ledgers.
 
 - **[Research Index & Eval Canon](research/INDEX.md)**: Mandatory rules for promotion metrics (Blended Eval Target, Moving Block Bootstrap $L=5$, segment floors) and active research directory.
-- **[Candidate Ledger](research/candidate-ledger/candidate-ledger.md)**: Living registry of tested modeling levers, active moratorium periods, and open exploration ideas.
+- **Candidate Ledger** — [Screen and record levers](research/candidate-ledger/candidate-ledger.md) · [Live registry and revisit dates](research/candidate-ledger/candidate_ledger.csv)
 - **[Candidate Ideation Queue](research/candidate-ideation/)**: Queue of candidate models evaluated against the active Champion.
 - **[Promotion Gate & Rigor Overhaul](research/backtest-gate-reform/)**: Protected empirical evidence and benchmark re-evaluations under ADR 0064.
 - **[Research Archive](archive/)**: Colocated historical research notes, experiment runners, and companion CSVs.

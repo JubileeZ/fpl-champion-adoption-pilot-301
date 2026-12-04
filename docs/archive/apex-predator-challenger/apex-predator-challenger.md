@@ -6,7 +6,7 @@
 **Status**: Completed — Candidate Evaluated (Confirm Fail)  
 **Purpose**: Evaluate composite candidate stacking zero-leakage ML components (Ridge $p_{\text{start}}$, start duration offset, shrunk xG residual goals, LOO assist finishing) with Champion stability in GW1–9 and schedule congestion turnaround penalties under ADR 0062 segment guardrails.  
 **Scope**: Ridge GLM participation and event multipliers, Bayesian warm-up activation threshold, rest-day schedule congestion, two-season promotion gate.  
-**Related**: [ADR 0047](../../adr/0047-two-season-promotion-gate.md) · [ADR 0049](../../adr/0049-gate-bootstrap-060-no-min-effect.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [ADR 0062](../../adr/0062-non-catastrophic-segment-loss-promotion-guardrail.md) · [Candidate Ledger](../candidate-ledger/candidate-ledger.md)  
+**Related**: [ADR 0047](../../adr/0047-two-season-promotion-gate.md) · [ADR 0049](../../adr/0049-gate-bootstrap-060-no-min-effect.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [ADR 0062](../../adr/0062-non-catastrophic-segment-loss-promotion-guardrail.md) · [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md)\
 **Artifact**: [smoke.csv](smoke.csv) · [candidate_gate.csv](candidate_gate.csv)
 
 ---
@@ -93,7 +93,7 @@ Because the candidate produced a negative net delta ($-0.153$) and bootstrap $P 
 - Built candidate [`ApexPredatorChallengerModel`](../../models/apex_predator_challenger.py) and registered in [`docs/model_name.md`](../../docs/model_name.md).
 - Passed all unit and leakage tests in [`tests/test_apex_predator_challenger.py`](../../tests/test_apex_predator_challenger.py) and [`tests/test_ml_panel_leakage.py`](../../tests/test_ml_panel_leakage.py).
 - Staged results in [`smoke.csv`](smoke.csv) and [`candidate_gate.csv`](candidate_gate.csv).
-- Logged lever as `dead` in [`candidate_ledger.csv`](../candidate-ledger/candidate_ledger.csv) and [`candidate-ledger.md`](../candidate-ledger/candidate-ledger.md) (`revisit_after = 2027-10-21`).
+- Logged lever as `dead` in [`candidate_ledger.csv`](../../research/candidate-ledger/candidate_ledger.csv) and [`candidate-ledger.md`](../../research/candidate-ledger/candidate-ledger.md) (`revisit_after = 2027-10-21`).
 
 ---
 

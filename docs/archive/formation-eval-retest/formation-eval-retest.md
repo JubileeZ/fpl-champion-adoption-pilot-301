@@ -6,7 +6,7 @@
 **Status**: Complete — `def_xg_shrink_challenger` passes both seasons  
 **Purpose**: Re-evaluate candidate models and component ideas that won dev eval under unconstrained top-11 regret but failed confirmation or stalled before adoption, following the upgrade to formation-constrained legal XI regret ([ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md)).  
 **Scope**: Candidates: `def_xg_shrink_challenger` (ATK-04), `cs_exposure_challenger` (DEF-02), `asymmetric_finishing_challenger`, `schedule_congestion_challenger` (MIN-07). Baseline: Champion `club_def_prior_challenger`.  
-**Related**: [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [component-model-ideas](../component-model-ideas/component-model-ideas.md) · [asymmetric-finishing-challenger](../asymmetric-finishing-challenger/asymmetric-finishing-challenger.md) · [candidate-ledger](../candidate-ledger/candidate-ledger.md)  
+**Related**: [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [component-model-ideas](../component-model-ideas/component-model-ideas.md) · [asymmetric-finishing-challenger](../asymmetric-finishing-challenger/asymmetric-finishing-challenger.md) · [candidate-ledger](../../research/candidate-ledger/candidate-ledger.md)\
 **Artifact**: [smoke_results.csv](smoke_results.csv) · [candidate_gate.csv](candidate_gate.csv)  
 
 ## Sources

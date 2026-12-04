@@ -6,7 +6,7 @@
 **Status**: Closed — no win; Champion `learned_start_challenger` unchanged  
 **Purpose**: Evaluate Candidate levers against Champion `learned_start_challenger` on Historical Promotion Gate (ADR 0047, ADR 0049).  
 **Scope**: 3 lanes, 18 prototype variants: Lane A1 position-split goals (Row 38), Lane A2 asymmetric finishing shrinkage (component gap crown), Lane A3 penalty taker detection (Row 43). Confirmation run on frozen Candidate `asymmetric_finishing_challenger`. Excluded: sealed 2026-27 holdout.  
-**Related**: [Candidate Ledger](../candidate-ledger/candidate-ledger.md) · [dual-lane-candidate-search](../dual-lane-candidate-search/dual-lane-candidate-search.md) · [Eval canon](../INDEX.md) · [ADR 0047](../../adr/0047-two-season-promotion-gate.md) · [ADR 0049](../../adr/0049-gate-bootstrap-060-no-min-effect.md) · [ADR 0050](../../adr/0050-champion-learned-start-challenger.md)  
+**Related**: [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md) · [dual-lane-candidate-search](../dual-lane-candidate-search/dual-lane-candidate-search.md) · [Eval canon](../INDEX.md) · [ADR 0047](../../adr/0047-two-season-promotion-gate.md) · [ADR 0049](../../adr/0049-gate-bootstrap-060-no-min-effect.md) · [ADR 0050](../../adr/0050-champion-learned-start-challenger.md)\
 **Artifact**: [candidate_gate.csv](candidate_gate.csv) `pass` / `combined_delta` / `segs` / `boot_p_gt0` · [smoke_results.csv](smoke_results.csv) `lane` / `variant` / `combined_delta` / `boot_p_gt0`
 
 ## Sources

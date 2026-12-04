@@ -6,8 +6,8 @@
 **Status**: Completed — Levers evaluated on full-season formation regret; Champion `def_xg_shrink_challenger` stands  
 **Purpose**: Progressively improve non-minute event components (Rung 1 Attacking Core, Rung 2 Defensive Tuning, Rung 3 Bonus Calibration) over Champion `def_xg_shrink_challenger` to resolve real-life performer under-projection (e.g. Maxim De Cuyper) under ADR 0054 legal formation XI regret.  
 **Scope**: 6 smoke prototype evaluations across 2 attack lanes (Lane 1 Unseeded Starter Adaptation & Defender Creativity Scaling; Lane 2 Stacked Club × DEF Prior with K=2400/1800 shrinkage).  
-**Related**: [Candidate Ledger](../candidate-ledger/candidate-ledger.md) · [Eval canon](../INDEX.md) · [ADR 0055](../../adr/0055-champion-def-xg-shrink-challenger.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md)  
-**Artifact**: [smoke_results.csv](smoke_results.csv) — 6 full-season smoke evaluations; [candidate_ledger.csv](../candidate-ledger/candidate_ledger.csv)  
+**Related**: [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md) · [Eval canon](../INDEX.md) · [ADR 0055](../../adr/0055-champion-def-xg-shrink-challenger.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md)\
+**Artifact**: [smoke_results.csv](smoke_results.csv) — 6 full-season smoke evaluations; [candidate_ledger.csv](../../research/candidate-ledger/candidate_ledger.csv)\
 
 ## Sources
 
