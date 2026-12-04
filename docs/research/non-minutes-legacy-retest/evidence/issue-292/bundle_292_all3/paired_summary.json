@@ -1,0 +1,35 @@
+[
+  {
+    "champion": "def_xg_shrink_challenger",
+    "guardrail_passed": null,
+    "hac_p_sup_blend50": 0.19885021120969,
+    "hard_core_guards_ok": true,
+    "micro_event_tail_ok": true,
+    "model": "bundle_292_all3",
+    "nonzero_delta_gws_blend50": 14,
+    "s1_dev_gate": {
+      "guards_passed": true,
+      "meets_mpes": true,
+      "meets_realized_noninferiority": true,
+      "meets_significance": false,
+      "meets_support": true,
+      "nonzero_delta_gws_blend50": 14,
+      "p_value_superiority_blend50": 0.19885021120969,
+      "reasons": [
+        "p_sup_blend50=0.1989 > 0.10"
+      ],
+      "status": "reject",
+      "sum_delta_blend50": 17.70499999999999,
+      "sum_delta_realized": 21.0
+    },
+    "s1_dev_gate_status": "reject",
+    "season": "2025-26",
+    "sum_delta_blend50": 17.70499999999999,
+    "sum_delta_hgw_decayed_blend50": 29.072794846230003,
+    "sum_delta_hgw_decayed_process": 21.693204563213932,
+    "sum_delta_hgw_decayed_realized": 36.45238512924614,
+    "sum_delta_process": 14.409999999999982,
+    "sum_delta_realized": 21.0,
+    "tiered_projection_guards_ok": true
+  }
+]

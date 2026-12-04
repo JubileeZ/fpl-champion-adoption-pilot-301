@@ -1,0 +1,134 @@
+{
+  "ext_23_a24_k6": {
+    "removed": "ext_23_a24_k6",
+    "ablation": "bundle_292_minutes_goals",
+    "changed_fields": {
+      "projected_points": {
+        "current_rows": 20398,
+        "future_rows": 133672
+      },
+      "xp_clean_sheet": {
+        "current_rows": 18252,
+        "future_rows": 119242
+      },
+      "xp_conceded": {
+        "current_rows": 9602,
+        "future_rows": 59474
+      },
+      "xp_bonus": {
+        "current_rows": 20388,
+        "future_rows": 133607
+      }
+    },
+    "bundle_score_receipts_sha256": "63bef9b770bef6873faa093a295f76ef181462c2bf0de5f27deb407e90c2a62a",
+    "ablation_score_receipts_sha256": "913e44676726da737dea8910332f306e692dfa9886aad24c55ab49fd83d3e94c"
+  },
+  "hdecay_070": {
+    "removed": "hdecay_070",
+    "ablation": "bundle_292_defence_goals",
+    "changed_fields": {
+      "projected_points": {
+        "current_rows": 0,
+        "future_rows": 120647
+      },
+      "xp_minutes": {
+        "current_rows": 0,
+        "future_rows": 120565
+      },
+      "xp_goals": {
+        "current_rows": 0,
+        "future_rows": 106778
+      },
+      "xp_assists": {
+        "current_rows": 0,
+        "future_rows": 120158
+      },
+      "xp_clean_sheet": {
+        "current_rows": 0,
+        "future_rows": 107262
+      },
+      "xp_conceded": {
+        "current_rows": 0,
+        "future_rows": 53379
+      },
+      "xp_saves": {
+        "current_rows": 0,
+        "future_rows": 13302
+      },
+      "xp_penalties_saved": {
+        "current_rows": 0,
+        "future_rows": 10366
+      },
+      "xp_penalties_missed": {
+        "current_rows": 0,
+        "future_rows": 22053
+      },
+      "xp_own_goals": {
+        "current_rows": 0,
+        "future_rows": 85836
+      },
+      "xp_yellow_cards": {
+        "current_rows": 0,
+        "future_rows": 116943
+      },
+      "xp_red_cards": {
+        "current_rows": 0,
+        "future_rows": 87977
+      },
+      "xp_defcon": {
+        "current_rows": 0,
+        "future_rows": 106673
+      },
+      "xp_bonus": {
+        "current_rows": 0,
+        "future_rows": 120647
+      },
+      "projected_minutes": {
+        "current_rows": 0,
+        "future_rows": 120547
+      },
+      "p_dnp": {
+        "current_rows": 0,
+        "future_rows": 120262
+      },
+      "p_start": {
+        "current_rows": 0,
+        "future_rows": 120565
+      },
+      "p_sub_in": {
+        "current_rows": 0,
+        "future_rows": 852
+      },
+      "xmins_if_start": {
+        "current_rows": 0,
+        "future_rows": 40
+      },
+      "xmins_if_sub_in": {
+        "current_rows": 0,
+        "future_rows": 40
+      }
+    },
+    "bundle_score_receipts_sha256": "63bef9b770bef6873faa093a295f76ef181462c2bf0de5f27deb407e90c2a62a",
+    "ablation_score_receipts_sha256": "b65370f3d88f92880916dbf14f9872225fa0b730fd60ab8d7c7f4d82d8fbb6e2"
+  },
+  "ext_38_k08_d16": {
+    "removed": "ext_38_k08_d16",
+    "ablation": "bundle_292_defence_minutes",
+    "changed_fields": {
+      "projected_points": {
+        "current_rows": 19919,
+        "future_rows": 130983
+      },
+      "xp_goals": {
+        "current_rows": 13844,
+        "future_rows": 73544
+      },
+      "xp_bonus": {
+        "current_rows": 19914,
+        "future_rows": 130957
+      }
+    },
+    "bundle_score_receipts_sha256": "63bef9b770bef6873faa093a295f76ef181462c2bf0de5f27deb407e90c2a62a",
+    "ablation_score_receipts_sha256": "2959d028d474bb502fe0ad22849c1893eb7b5fa6d69dadce8dbc71e045f20061"
+  }
+}
