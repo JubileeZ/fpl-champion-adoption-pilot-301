@@ -1,0 +1,15 @@
+{
+  "model": "ext_20_t15_k800",
+  "model_version_hash": "7da20163d0a848ee3374c1bd8aa9b7adfa6c76a96f074197cb4c501990edd1b2",
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "sha256": {
+    "common_state_weekly_scores.csv": "7f9501a14b1576c2da92457503a8198c059e6e67cff5bf614ffc72a1c621863e",
+    "guard_margins.json": "df7c0df013896c772e955658238277723c3d49b0d233ed224eda201f7ebfcd31",
+    "paired_summary.json": "7ee3f8a498eca85de40a061bba4121679329a09dc5b49bdc83b7d18f4f548c36",
+    "prefix_parity.csv": "60f858f7e8587917db09c7d7b189f90423988fb12ae628dc59eacfbc22735a1f",
+    "projection_effects.json": "54d77b6e3baad3cacbcb710f9c4b03c6448d05df6c87db70dffb3fb360b86fa8",
+    "projection_guards.csv": "dc46355530ce9f36fa371c7041d06d43faff508a67eff3b321a2c928ecd04b95",
+    "summary.json": "e97afff6d1ea56e94dfcb045fafb741e1b5d6a7b007cbbd1c5a8cd06f4c3f5e5"
+  },
+  "source_sha256": "ed093392ce49d9f2f4ca779a9e087682c062b0997a1ec1240e28b82a3ece585a"
+}

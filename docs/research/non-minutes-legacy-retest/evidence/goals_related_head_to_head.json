@@ -1,0 +1,20 @@
+{
+  "season": "2025-26",
+  "challenger": "ext_20_t15_k800",
+  "incumbent": "ext_38_k08_d16",
+  "challenger_evaluation_identity": "4ef8581e6856c5fbab87e9a5189693acdb3debf7d89a178aad10a09a65688cf3",
+  "challenger_source_sha256": "ed093392ce49d9f2f4ca779a9e087682c062b0997a1ec1240e28b82a3ece585a",
+  "challenger_model_version_hash": "7da20163d0a848ee3374c1bd8aa9b7adfa6c76a96f074197cb4c501990edd1b2",
+  "incumbent_evaluation_identity": "564ed4b21b8dcae24d60c8aa3d7d37e8b0b5d6ee6fcdd19ee947afeb4295f661",
+  "incumbent_source_sha256": "6c7059b14245c418ba70796370d3e3fd11a4156642fd82330381dce80309c735",
+  "incumbent_model_version_hash": "e38a26f0409213062c6aa273fc4ed103da0213003f5fdf6c9fc494c032501c8b",
+  "champion_evaluation_identity": "2290aec725dfe39266874831e772a15a3719e9ac71bd44df508e94a53bc88520",
+  "anchor_id": "opening-anchor-809d4afb3e40c205",
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "sum_delta_realized": -12.0,
+  "sum_delta_process": -7.460000000000008,
+  "sum_delta_blend50": -9.729999999999997,
+  "nonzero_gameweeks": 12,
+  "hac_p_sup_blend50": 0.6800340168748169,
+  "incremental_score_passes": false
+}

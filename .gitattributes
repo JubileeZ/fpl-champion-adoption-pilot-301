@@ -1,0 +1,9 @@
+# Static attack evidence hashes bind these manifest bytes across operating systems.
+/config/dev_mirror_2024_25_manifest.json text eol=lf
+/config/seed_manifest_2024_25.json text eol=lf
+/docs/research/candidate-ideation/prototypes/static_attack_counts/evidence/filter_training_origins.json text eol=lf
+/docs/research/candidate-ideation/prototypes/static_attack_counts/evidence/filter_training_seed.json text eol=lf
+
+# Retained reports and receipts bind the exact bytes used by the replay verification.
+/docs/research/non-minutes-legacy-retest/evidence/** -text diff whitespace=cr-at-eol
+/docs/research/non-minutes-legacy-retest/prototypes/**/prototypes.py text eol=lf

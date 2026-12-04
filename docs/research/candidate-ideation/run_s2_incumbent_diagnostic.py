@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
-import fcntl
 from functools import partial, wraps
 from hashlib import sha256
 import json
@@ -41,6 +40,7 @@ from run_s2_filter import (
     _protocol_hash,
     _reserve_json,
     _verified_selection,
+    historical_run_lock,
     verified_s2_directories,
 )
 from s2_historical_replay_inputs import stage_s2_inputs
@@ -227,8 +227,7 @@ def main() -> None:
             "Diagnostic output must stay outside the certified reservation"
         )
     work.mkdir(parents=True, exist_ok=True)
-    with (work / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with historical_run_lock(work / ".lock"):
         reference_path = work / "certified_references.json"
         if not reference_path.exists():
             _reserve_json(
