@@ -45,7 +45,7 @@
 - **Layer 1 Standalone Finalist (`S-1` + untuned `S-2`):**
   - **`S-1` Dev Gate:** `blend50 sum_delta >= +10.0` pts (Minimum Practical Effect Size, MPES) **AND** `>= 6` non-zero delta GWs **AND** `run_kendall_pw_hac_test` one-sided `p_sup <= 0.10` **AND** `realized sum_delta >= 0.0`.
   - **Single-Look `S-2` Discipline:** At most **1 variant per hypothesis family** (selected on `S-1` prior to `S-2` access) spends the single untuned `S-2` Filter look, passing iff `blend50 sum_delta > 0.0` **AND** `realized sum_delta >= 0.0`.
-  - **Bundle Pool (`[G2]`):** Positive levers below MPES (`0.0 < blend50 sum_delta < +10.0`, `realized sum_delta >= 0.0`) route to the `S-1` Bundle Pool without spending `S-2` looks until bundled (`K <= 4`).
+  - **Bundle Pool (`[G2]`):** Original routing admitted positive levers below MPES (`0.0 < blend50 sum_delta < +10.0`, `realized sum_delta >= 0.0`). [ADR 0075](0075-bundle-pool-admission-and-subset-selection.md) amends admission and subset selection.
   - **Podium Ranking (`M <= 2`, default `M = 1`):** Exact `Decimal` `0.3 * delta_s1_paired_blend50 + 0.7 * delta_s2_paired_blend50` (tie-break `-delta_s2_paired_realized`, `candidate_name`).
 - **Layer 2 `Internal Minutes Baseline` Gate (amends `ADR 0073` §2):**
   - **Stage 1 (`xMins` & Proper Scoring):** Require `t=0` and `t=0..5` active `xMins` MAE improvement over `SP_Soft_Shield_M1`, `t0_brier` non-degradation, Hard Core `t0_xp_rmse` (`points_mse`) non-inferiority (`t0_xp_mae` diagnostic-only), and `t0_false_start_pct <= baseline + 0.25 pp` (`t05_false_start_pct <= baseline`).
