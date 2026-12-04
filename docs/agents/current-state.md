@@ -29,7 +29,7 @@ Shipped behavior, active constraints, and open gaps. Next work → [Roadmap](../
 ## Evidence and operating references
 
 - **Completed work** — [Roadmap evidence](../../ROADMAP.md#completed-milestones-and-evidence) · [Historical session logs](../archive/2026-11-18-session-history.md)
-- **Candidate outcomes** — [Current ledger dispositions](../research/candidate-ledger/candidate-ledger.md) · [Pre-slate search](../research/candidate-ideation/pre-slate-search-2026-11-21.md) · [Learned score](../research/candidate-ideation/component-score-head.md) · [Static attack](../research/candidate-ideation/static-attack-qualification.md) · [EXT-38](../research/candidate-ideation/ext38-deadline-backtest.md) · [EXT-39](../research/candidate-ideation/ideas/EXT-39-lagged-bps-and-ict-signal-check.md)
+- **Candidate outcomes** — [Current ledger dispositions](../research/candidate-ledger/candidate_ledger.csv) · [Pre-slate search](../research/candidate-ideation/pre-slate-search-2026-11-21.md) · [Learned score](../research/candidate-ideation/component-score-head.md) · [Static attack](../research/candidate-ideation/static-attack-qualification.md) · [EXT-38](../research/candidate-ideation/ext38-deadline-backtest.md) · [EXT-39](../research/candidate-ideation/ideas/EXT-39-lagged-bps-and-ict-signal-check.md)
 - **Commands and verification** — [README](../../README.md) · [Agent commands](../../AGENTS.md) · [Testing guide](../testing/README.md) · [Model catalog](../model_name.md) · [Documentation map](../README.md)
 
 Windows stdout — use `configure_utf8_stdio()` for non-ASCII CLI text. Test subprocesses — use `sys.executable`; preserve pytest `pythonpath = ["."]`.

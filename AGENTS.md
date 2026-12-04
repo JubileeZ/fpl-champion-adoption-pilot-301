@@ -73,7 +73,7 @@ docs/          # Durable project documentation and decision records
 - CLI projection model names: [docs/model_name.md](docs/model_name.md). Champion = `config/model_selection.json`.
 - **MUST** read [docs/testing/archive-testing.md](docs/testing/archive-testing.md) before performing backtesting or historical data exploration.
 - **MUST** read [docs/research/INDEX.md](docs/research/INDEX.md) for active research index, **Eval canon**, and layout conventions.
-- **MUST** read [Candidate Ledger](docs/research/candidate-ledger/candidate-ledger.md) before new Candidate lever. Hard rule: Dead lever never retried before `revisit_after` (evidence + 1 year), no exceptions without user's explicit words. Log every attempt in `candidate_ledger.csv`.
+- **Candidate Ledger:** Before proposing, revisiting, or bundling a lever, read the [ledger workflow](docs/research/candidate-ledger/candidate-ledger.md) and check the matching CSV rows. Honor Dead Lever locks and record every evaluation.
 - Candidate / Champion search: `explore-candidate` skill (`.agents/skills/explore-candidate/`; AFK `/goal`, Human Queue, harness `smoke.py`, ADR 0068 two-axis 3-subagent review engine) · Candidate ideation & frontier briefs: `ideate-candidate` skill (`.agents/skills/ideate-candidate/`).
 - Live research topic = `docs/research/<topic-slug>/` (note, runners, and companion CSV/HTML in that folder).
 - Archive a topic by moving the whole folder to `docs/archive/<topic-slug>/`. Companions travel with it.

@@ -6,7 +6,7 @@
 **Status**: Completed — Candidate Confirm-Fail / Dead (revisit after 2027-10-01)  
 **Purpose**: Evaluate calibration mechanisms to resolve extreme player projections (e.g. Haaland 8.5–9.8 pts/GW vs 7.2 historical average) and under-projection of budget starters (−1.5 pt signed bias) under ADR 0054 formation-constrained regret.  
 **Scope**: 2 exploratory lanes (Lane 1 `lane_bon` bonus pool saturation with zero-sum fixture conservation; Lane 2 `lane_att` top-end attack de-biasing and regulation minutes clamping), 15 smoke prototype evaluations, and 1 frozen Candidate (`calibrated_rate_challenger`).  
-**Related**: [Candidate Ledger](../candidate-ledger/candidate-ledger.md) · [Eval canon](../INDEX.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [ADR 0047](../../adr/0047-two-season-promotion-protocol.md)  
+**Related**: [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md) · [Eval canon](../INDEX.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [ADR 0047](../../adr/0047-two-season-promotion-protocol.md)\
 **Artifact**: [smoke_results.csv](smoke_results.csv) — 15 smoke prototype evaluations; [candidate_gate.csv](candidate_gate.csv) — dev and confirm promotion gate runs  
 
 ## Sources

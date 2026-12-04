@@ -6,7 +6,7 @@
 **Status**: Active — Queue batches 1–9 done (28 ideas tried: 1 promoted, 25 dead/failed, 2 Open dev winners); 1 row remains (MIN-07 blocked on new feature)  
 **Purpose**: Per ledger component: how Champion models it today + new model ideas, queued for `explore-candidate` Queue mode runs until all tried  
 **Scope**: All 13 `LEDGER_COMPONENTS` + `projected_minutes`. Excludes Dead-ledger mechanisms, solver, fixture-scale Open row (Dual-Vector shrunk)  
-**Related**: [Candidate Ledger](../candidate-ledger/candidate-ledger.md) · [Eval canon](../INDEX.md) · [champion-component-gap](../champion-component-gap/champion-component-gap.md) · [dual-lane-candidate-search](../dual-lane-candidate-search/dual-lane-candidate-search.md)  
+**Related**: [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md) · [Eval canon](../INDEX.md) · [champion-component-gap](../champion-component-gap/champion-component-gap.md) · [dual-lane-candidate-search](../dual-lane-candidate-search/dual-lane-candidate-search.md)\
 **Artifact**: [component_list.csv](component_list.csv) (component → Champion form, inputs, `mse_share_2025_26_hold_chase`, `idea_ids`) · [idea_queue.csv](idea_queue.csv) (`order`, `tier`, `status`, `ledger_result` — work queue)
 
 ## Sources

@@ -621,7 +621,7 @@ Complete, smoke-tested Projection Model class (`BaseModel` or `CompositeProjecti
 _Avoid_: Experimental model, challenger, unverified proposal
 
 **Candidate Ledger**:
-Authoritative git-tracked audit registry (`docs/research/candidate-ledger/candidate_ledger.csv` and `docs/research/candidate-ledger/candidate-ledger.md`) logging every evaluated candidate lever, baseline, evidence date, delta, and revisit eligibility.
+Authoritative git-tracked audit registry ([live CSV](docs/research/candidate-ledger/candidate_ledger.csv)) logging every evaluated candidate lever, baseline, evidence date, delta, and revisit eligibility.
 _Avoid_: Experiment log, model history, benchmark spreadsheet
 
 **Dead Lever**:

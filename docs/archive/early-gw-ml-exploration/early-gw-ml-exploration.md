@@ -6,7 +6,7 @@
 **Status**: Completed — Candidate Evaluated (Confirm Fail)  
 **Purpose**: Investigate architectures, transition ramps, and safety bounds to activate Causal Panel ML earlier in the season (e.g. GW8–10 rather than GW20) without triggering catastrophic early-mid segment regression (ADR 0062) or failing unseeded confirmation (ADR 0047).  
 **Scope**: 4 exploration lanes: (1) continuous ESS minutes ramp, (2) decoupled component-staggered activation ladder, (3) empirical Bayes prior anchoring & talisman protection, (4) hybrid component ladders with continuous event ramps; stack protocol; frozen candidate evaluation on two-season promotion gate.  
-**Related**: [ADR 0047](../../adr/0047-two-season-promotion-gate.md) · [ADR 0049](../../adr/0049-gate-bootstrap-060-no-min-effect.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [ADR 0062](../../adr/0062-non-catastrophic-segment-loss-promotion-guardrail.md) · [ADR 0063](../../adr/0063-adaptive-causal-challenger-promotion.md) · [Candidate Ledger](../candidate-ledger/candidate-ledger.md) · [Adaptive Causal Challenger](../ml-adaptive-champion/ml-adaptive-champion.md)  
+**Related**: [ADR 0047](../../adr/0047-two-season-promotion-gate.md) · [ADR 0049](../../adr/0049-gate-bootstrap-060-no-min-effect.md) · [ADR 0054](../../adr/0054-formation-constrained-xi-regret-and-playable-pool-guardrails.md) · [ADR 0062](../../adr/0062-non-catastrophic-segment-loss-promotion-guardrail.md) · [ADR 0063](../../adr/0063-adaptive-causal-challenger-promotion.md) · [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md) · [Adaptive Causal Challenger](../ml-adaptive-champion/ml-adaptive-champion.md)\
 **Artifact**: [smoke_results.csv](smoke_results.csv) · [candidate_gate.csv](candidate_gate.csv)
 
 ---
@@ -120,7 +120,7 @@ Evidence: [candidate_gate.csv](candidate_gate.csv) (2 rows).
 - Champion [`AdaptiveCausalChallengerModel`](../../models/adaptive_causal_challenger.py) with 100% Champion fallback across GW1–19 (`min_ml_gw = 20`) remains the mathematically optimal, gate-passing policy for unseeded season operations.
 
 **Ledger Updates**:
-- Logged `bounded_causal_challenger` as `dead` in [`candidate_ledger.csv`](../candidate-ledger/candidate_ledger.csv) (`revisit_after = 2027-10-23`).
+- Logged `bounded_causal_challenger` as `dead` in [`candidate_ledger.csv`](../../research/candidate-ledger/candidate_ledger.csv) (`revisit_after = 2027-10-23`).
 - Registered in catalog [`docs/model_name.md`](../../docs/model_name.md) as Model Candidate.
 
 ---

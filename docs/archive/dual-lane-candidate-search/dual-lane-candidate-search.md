@@ -6,7 +6,7 @@
 **Status**: Closed — no win; Champion `multi_feature_assist_challenger` unchanged  
 **Purpose**: Find a Candidate beating Champion `multi_feature_assist_challenger` on Historical Promotion Gate (dual-lane explore-candidate, no user idea).  
 **Scope**: 15 lane-rounds, 88 prototype variants, all event/participation/bonus/fixture pipeline steps. Excluded: confirm season (no dev PASS), sealed 2026-27 holdout.  
-**Related**: [Candidate Ledger](../candidate-ledger/candidate-ledger.md) · [multi-feature-event-rate](../multi-feature-event-rate/multi-feature-event-rate.md) · [Eval canon](../INDEX.md) · [ADR 0046](../../adr/0046-point-in-time-backtest-and-statistical-gate.md) · [ADR 0047](../../adr/0047-two-season-promotion-gate.md)  
+**Related**: [Candidate Ledger](../../research/candidate-ledger/candidate-ledger.md) · [multi-feature-event-rate](../multi-feature-event-rate/multi-feature-event-rate.md) · [Eval canon](../INDEX.md) · [ADR 0046](../../adr/0046-point-in-time-backtest-and-statistical-gate.md) · [ADR 0047](../../adr/0047-two-season-promotion-gate.md)\
 **Artifact**: [smoke_results.csv](smoke_results.csv) `lane` / `variant` / `combined_delta` / `segs` / `boot_p_gt0` / `guardrails_passed` (frozen smoke snapshot) · [best_stack_prototype.py](best_stack_prototype.py) (lane s4 source; `s4_e60_w100_mglob`)
 
 > `Updated` is last note revision time. `Data stamp` is freshness of data or source evidence. Do not add duplicate `Last update` fields.
