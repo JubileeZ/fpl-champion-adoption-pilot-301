@@ -13,6 +13,8 @@ Agents starting any model / Candidate / Champion work **read this block first**.
 
 **Candidate Ledger** — [Screen before proposing, revisiting, or bundling a lever and record each evaluation](candidate-ledger/candidate-ledger.md).
 
+**Complementary Bundles** — [ADR 0075](../adr/0075-bundle-pool-admission-and-subset-selection.md) governs pool admission, predeclared subset comparisons, and selection before the Historical Filter.
+
 ### Promotion & model selection (production gate)
 
 | Job | Primary | Guardrails & Diagnostics | Authority |
