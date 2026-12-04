@@ -547,9 +547,8 @@ def compute_stage1_points_mse_guard(
         club_active_gws[int(r["home_club_id"])].add(gw)
         club_active_gws[int(r["away_club_id"])].add(gw)
 
-    cand_sq: list[float] = []
+    by_gw_cand: dict[int, list[float]] = defaultdict(list)
     base_sq: list[float] = []
-    clusters: list[int] = []
     by_gw_base: dict[int, list[float]] = defaultdict(list)
     for gw in range(1, 39):
         active_clubs = {cid for cid, gws in club_active_gws.items() if gw in gws}
@@ -566,9 +565,8 @@ def compute_stage1_points_mse_guard(
         for row in sub.itertuples(index=False):
             c_err = float(row.cand_pts - row.act_pts) ** 2
             b_err = float(row.base_pts - row.act_pts) ** 2
-            cand_sq.append(c_err)
+            by_gw_cand[gw].append(c_err)
             base_sq.append(b_err)
-            clusters.append(gw)
             by_gw_base[gw].append(b_err)
 
     gw_means = [float(np.mean(vals)) for vals in by_gw_base.values() if vals]
@@ -576,11 +574,10 @@ def compute_stage1_points_mse_guard(
     base_se = float(np.std(gw_means, ddof=1) / np.sqrt(len(gw_means))) if len(gw_means) > 1 else 0.0
     margin = max(0.05 * base_mean, base_se)
     return evaluate_gw_clustered_non_inferiority_guard(
-        "points_mse",
-        np.asarray(cand_sq, dtype=float),
-        np.asarray(base_sq, dtype=float),
-        clusters=clusters,
-        margin=margin,
+        dict(by_gw_cand),
+        dict(by_gw_base),
+        metric_name="points_mse",
+        meaningful_margin=margin,
         alpha=0.05,
         direction="lower_is_better",
     )

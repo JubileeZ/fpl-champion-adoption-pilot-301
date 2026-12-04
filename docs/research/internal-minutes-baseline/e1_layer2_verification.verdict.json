@@ -1,0 +1,28 @@
+[
+  {
+    "arm": "bucket_a_only",
+    "baseline_arm": "track_b_restored_default",
+    "diag_t0_xp_mae_delta": 0.005700000000000038,
+    "overall_layer2_passed": false,
+    "stage1_passed": true,
+    "stage1_reasons": [],
+    "stage2_passed": false,
+    "stage2_reasons": [
+      "s2_blend50=-38.335 <= 0.0",
+      "s2_realized=-36.000 < 0.0"
+    ]
+  },
+  {
+    "arm": "bucket_ab_t1_dlite",
+    "baseline_arm": "track_b_restored_default",
+    "diag_t0_xp_mae_delta": -0.0022999999999999687,
+    "overall_layer2_passed": false,
+    "stage1_passed": true,
+    "stage1_reasons": [],
+    "stage2_passed": false,
+    "stage2_reasons": [
+      "s2_blend50=-7.415 <= 0.0",
+      "s2_realized=-4.000 < 0.0"
+    ]
+  }
+]

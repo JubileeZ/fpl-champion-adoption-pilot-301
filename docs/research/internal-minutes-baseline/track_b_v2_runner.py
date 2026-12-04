@@ -407,6 +407,8 @@ def run_solio_diagnostic(solio_csv: Path, *, out_csv: Path | None = None) -> pd.
         ("bucket_b_only", ARM_CONFIGS["bucket_b_only"]),
         ("bucket_ab", ARM_CONFIGS["bucket_ab"]),
         ("dlite_only", ARM_CONFIGS["dlite_only"]),
+        ("bucket_ab_dlite", ARM_CONFIGS["bucket_ab_dlite"]),
+        ("bucket_ab_t1_dlite", ARM_CONFIGS["bucket_ab_t1_dlite"]),
     ]
     rows: list[dict[str, Any]] = []
     for label, v2_cfg in diag_arms:
