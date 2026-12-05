@@ -1,0 +1,33 @@
+[
+  {
+    "champion": "def_xg_shrink_challenger",
+    "guardrail_passed": true,
+    "hac_p_sup_blend50": 0.6918576373826366,
+    "hard_core_guards_ok": true,
+    "historical_filter_passed": true,
+    "micro_event_tail_ok": true,
+    "model": "bundle_292_minutes_goals",
+    "nonzero_delta_gws_blend50": 12,
+    "s2_filter_gate": {
+      "guards_passed": true,
+      "harm_breached": false,
+      "passed": true,
+      "points_mse_strictly_improved": true,
+      "qualification_path": "non_inferiority_fidelity",
+      "reasons": [],
+      "sum_delta_blend50": -9.424999999999983,
+      "sum_delta_realized": -10.0,
+      "t_stat_blend50": -0.5053867423182103,
+      "t_stat_realized": -0.4133086633827507
+    },
+    "s2_filter_gate_passed": true,
+    "season": "2024-25",
+    "sum_delta_blend50": -9.424999999999983,
+    "sum_delta_hgw_decayed_blend50": 0.4774426412930026,
+    "sum_delta_hgw_decayed_process": 5.296051103606871,
+    "sum_delta_hgw_decayed_realized": -4.341165821020841,
+    "sum_delta_process": -8.850000000000023,
+    "sum_delta_realized": -10.0,
+    "tiered_projection_guards_ok": true
+  }
+]

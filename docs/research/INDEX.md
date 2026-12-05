@@ -1,6 +1,6 @@
 # Research Index & Guidelines
 
-**Updated**: 2026-12-05T21:40:00+07:00
+**Updated**: 2026-12-05T23:20:00+07:00
 **Status**: Live index. Active research topics tracked below.
 
 ---
@@ -56,7 +56,7 @@ Agents starting any model / Candidate / Champion work **read this block first**.
 
 - **Development Candidate bundle comparison (2026-12-05):** [Note](non-minutes-legacy-retest/development-bundle-comparison.md) · [Decision](non-minutes-legacy-retest/evidence/issue-292/decision.json) `configurations` / `selected` · [Leave-one-out](non-minutes-legacy-retest/evidence/issue-292/leave_one_out.json) `sum_delta_blend50`. Three levers +17.705 Blended / `p=0.19885`; selectable pair +7.765 / `p=0.27671`. Future-start + goals passed paired gate as registered ablation only. No selection, no `K=3`, zero S-2 looks.
 
-- **Future-start + goals Historical Filter (`S-2`, `#296` Complete, `inconclusive`, 2026-12-05):** [Note](non-minutes-legacy-retest/minutes-goals-historical-filter.md) · [Paired Summary](non-minutes-legacy-retest/evidence/issue-296/paired_summary.json) `sum_delta_blend50` / `s2_filter_gate_passed` · [Projection Guards](non-minutes-legacy-retest/evidence/issue-296/projection_guards.csv) `status` / `estimate` · [Prefix Parity](non-minutes-legacy-retest/evidence/issue-296/prefix_parity.csv). Untuned `2024-25` (`S-2`) single look for frozen `bundle_292_minutes_goals` (`1` look spent): `14/14` applicable guards `PASS` (`points_mse -0.01717`, `goals_points_mse -0.00253`) & GW1 prefix `PASS`, **failed `S-2` paired** (`-9.425` `blend50`, `-10.0` realized, `-8.850` process, `12` nonzero GWs, `p_sup=0.6919`; `K=3` skipped). `inconclusive` (zero lock cascade to `open` `hdecay_070` / `ext_38_k08_d16`).
+- **Future-start + goals Historical Filter (`S-2`, `#296` + `#299` Complete, `historically_qualified`, 2026-12-05):** [Note](non-minutes-legacy-retest/minutes-goals-historical-filter.md) · [Paired Summary](non-minutes-legacy-retest/evidence/issue-299/paired_summary.json) `s2_filter_gate` / `historical_filter_passed` · [K=3 Guardrail](non-minutes-legacy-retest/evidence/issue-299/guardrail_summary.json) `calendar_net_deltas` / `mean_season_delta` · [Projection Guards](non-minutes-legacy-retest/evidence/issue-299/projection_guards.csv) `points_mse` · [Prefix Parity](non-minutes-legacy-retest/evidence/issue-299/prefix_parity.csv). Untuned `2024-25` (`S-2`) single look for frozen `bundle_292_minutes_goals` (`1` look spent) **PASSED** under `ADR 0076` Path 2: paired `-9.425` `blend50` (`t=-0.5054 >= -1.50`), `-10.0` realized (`t=-0.4133 >= -1.50`), `14/14` applicable guards `PASS` (`points_mse -0.01717`, `95% CI [-0.02168, -0.01266] < 0`), GW1 prefix `PASS`, and unseen `K=3` rolling guardrail **PASS** (`+73` / `+63` / `-6`, mean **`+43.333`** net pts, `t=+0.7188`, `3/3` segments PASS). First `historically_qualified` finalist (`open` `hdecay_070` / `ext_38_k08_d16` unaffected).
 
 - **Future-start + goals Development follow-up (2026-12-05):** [Note](non-minutes-legacy-retest/minutes-goals-development-followup.md) · [Decision](non-minutes-legacy-retest/evidence/issue-294/decision.json) `paired` / `rolling_guardrail` · [Freeze](non-minutes-legacy-retest/evidence/issue-294/development_freeze.json). Paired, both leave-one-out checks, and `K=3` PASS. Exact pair frozen, zero S-2 looks (`S-2` look later spent in `#296`).
 
