@@ -1,0 +1,41 @@
+{
+  "archive_name": "checkpoint-2099-00-gw15-5cd5cd1b1889.tar.gz",
+  "archive_sha256": "36d975a3ddf2a86fe54a0c12431a0c6cf1e5ee27abf1aa42e876246db36b0f98",
+  "bundle_hash": "5cd5cd1b18893923d7a1c528dab1a7aeecd189a417bd424a19b2964b5200b86b",
+  "bundle_relpath": "bundle.json",
+  "checkpoint_gw": 15,
+  "evaluator_code_hash": "e494a0e22933bce7fff3d59fb1bf01eb8cb56925d8b63fed08974f44778274f5",
+  "exclusions_head_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "expected_champion": "def_xg_shrink_challenger",
+  "files": {
+    "bundle.json": "7ddbe27a0e20aef70bb93cc89f70d3b9dbc7bd9e0ab63fb78b17aea66cbc6d41",
+    "exclusions.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "parameters.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "protocol.json": "abc22b3a7db3ef9c9586227c47970342aa573e0b50065ea632ba7c6cd2b9fc9b",
+    "registry.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "request.json": "b24db3dd92908b04c0d02c784ca14de06f9ad5c0f90c4d81e029bcc958e6e3f2",
+    "selection.json": "efbedd4abaee66eb95f5009642f00c857f9e2e49b6d39cbcc8f410150488a518"
+  },
+  "model_runtime_bindings": {
+    "adaptive_causal_challenger": {
+      "class_qualname": "AdaptiveCausalChallengerModel",
+      "model_name": "adaptive_causal_challenger",
+      "module_name": "models.adaptive_causal_challenger",
+      "module_relpath": "models/adaptive_causal_challenger.py",
+      "module_sha256": "a651ee915046833b711714fb16e0dd7488323436cd4375983b15eb5b35d3af4a"
+    },
+    "def_xg_shrink_challenger": {
+      "class_qualname": "DefXgShrinkChallengerModel",
+      "model_name": "def_xg_shrink_challenger",
+      "module_name": "models.def_xg_shrink_challenger",
+      "module_relpath": "models/def_xg_shrink_challenger.py",
+      "module_sha256": "9d56247b67d8fce507a3a945cd71d15e0539ff03bce92cc60bf4c7bc4986264d"
+    }
+  },
+  "producer_git_sha": "0efd4f69da9409d390e1540debb84585d0594413",
+  "recommended_champion": "adaptive_causal_challenger",
+  "registry_head_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "schema_version": 1,
+  "season": "2099-00",
+  "serving_model_closure_hash": "c450073e98a356dcf8cbaeff8f420e0f1ad1d406a3f14ec3ff52ffdd0a57786e"
+}
