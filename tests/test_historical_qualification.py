@@ -40,7 +40,10 @@ from backtesting.season_rules import get_rules, validate_chip_calendar
 from models.selection import ModelSelection
 
 
-def _guard(name: str, status: str = "PASS") -> GuardOutput:
+def _guard(name: str, status: str = "PASS", *, ci_upper: float | None = None) -> GuardOutput:
+    resolved_ci_upper = (
+        ci_upper if ci_upper is not None else (0.1 if status == "PASS" else 0.3)
+    )
     return GuardOutput(
         metric_name=name,
         passed=(status == "PASS"),
@@ -49,7 +52,7 @@ def _guard(name: str, status: str = "PASS") -> GuardOutput:
         margin=0.2,
         standard_error=0.05,
         ci_lower=-0.1,
-        ci_upper=0.1 if status == "PASS" else 0.3,
+        ci_upper=resolved_ci_upper,
         coverage=1.0,
         sample_size=100,
         direction="lower_is_better",
@@ -57,10 +60,23 @@ def _guard(name: str, status: str = "PASS") -> GuardOutput:
     )
 
 
-def _all_guards(season: str, overrides: dict[str, str] | None = None) -> list[GuardOutput]:
+def _all_guards(
+    season: str,
+    overrides: dict[str, str] | None = None,
+    *,
+    points_mse_ci_upper: float | None = None,
+) -> list[GuardOutput]:
     ov = overrides or {}
     app = guard_applicability_for_season(season)
-    return [_guard(name, ov.get(name, "PASS")) for name, mode in app.items() if mode == "required"]
+    return [
+        _guard(
+            name,
+            ov.get(name, "PASS"),
+            ci_upper=(points_mse_ci_upper if name == "points_mse" else None),
+        )
+        for name, mode in app.items()
+        if mode == "required"
+    ]
 
 
 def _paired_report(
@@ -71,10 +87,24 @@ def _paired_report(
     sum_realized: float,
     nonzero_gws: int = 12,
     p_sup: float = 0.04,
+    t_blend50: float | None = None,
+    t_realized: float | None = None,
+    se_blend50: float | None = None,
+    se_realized: float | None = None,
 ) -> PairedCommonStateReport:
     # Construct a minimal finite HAC object via real run_kendall_pw_hac_test
     deltas = [1.0 if i < nonzero_gws else 0.0 for i in range(38)]
-    hac = replace(run_kendall_pw_hac_test(deltas, alpha=0.10), p_value_superiority=p_sup)
+    base_hac = replace(run_kendall_pw_hac_test(deltas, alpha=0.10), p_value_superiority=p_sup)
+    hac_blend = replace(
+        base_hac,
+        t_statistic=(t_blend50 if t_blend50 is not None else base_hac.t_statistic),
+        standard_error=(se_blend50 if se_blend50 is not None else base_hac.standard_error),
+    )
+    hac_real = replace(
+        base_hac,
+        t_statistic=(t_realized if t_realized is not None else base_hac.t_statistic),
+        standard_error=(se_realized if se_realized is not None else base_hac.standard_error),
+    )
     return PairedCommonStateReport(
         season=season,
         purpose="dev" if season == "2025-26" else "historical_filter",
@@ -90,9 +120,9 @@ def _paired_report(
         sum_delta_hgw_decayed_blend50=sum_blend50,
         nonzero_delta_gws_blend50=nonzero_gws,
         nonzero_delta_gws_realized=nonzero_gws,
-        hac_blend50=hac,
-        hac_realized=hac,
-        hac_process=hac,
+        hac_blend50=hac_blend,
+        hac_realized=hac_real,
+        hac_process=base_hac,
         transfer_agreement_rate=0.90,
         mean_xi_overlap=10.5,
         captain_agreement_rate=0.95,
@@ -297,6 +327,124 @@ def test_layer1_gates_bundle_pool_and_decimal_podium_ranking() -> None:
 
     with pytest.raises(ValueError, match="sealed"):
         rank_historical_podium([c_top], current_selection=podium2.updated_selection, active_season="2026-27")
+
+
+def test_adr0076_s2_two_path_gate_and_podium_ranking() -> None:
+    s1_guards = evaluate_tiered_projection_guards("2025-26", _all_guards("2025-26"))
+    s2_guards_neutral = evaluate_tiered_projection_guards(
+        "2024-25", _all_guards("2024-25", points_mse_ci_upper=0.05)
+    )
+    s2_guards_fidelity = evaluate_tiered_projection_guards(
+        "2024-25", _all_guards("2024-25", points_mse_ci_upper=-0.012)
+    )
+    assert s2_guards_neutral.points_mse_ci_upper == pytest.approx(0.05)
+    assert s2_guards_fidelity.points_mse_ci_upper == pytest.approx(-0.012)
+
+    # Guard fail suppresses points_mse_ci_upper
+    s2_guards_mse_fail = evaluate_tiered_projection_guards(
+        "2024-25", _all_guards("2024-25", {"points_mse": "FAIL"}, points_mse_ci_upper=-0.01)
+    )
+    assert s2_guards_mse_fail.points_mse_ci_upper is None
+
+    # 1. Path 1 (superiority): passes even when points_mse ci_upper >= 0
+    p1 = evaluate_s2_filter_gate(
+        _paired_report("2024-25", "cand_p1", sum_blend50=4.0, sum_realized=0.0, t_blend50=1.1, t_realized=0.2),
+        s2_guards_neutral,
+    )
+    assert p1.passed
+    assert p1.qualification_path == "superiority"
+    assert not p1.harm_breached
+
+    # 2. Path 2 (non_inferiority_fidelity): negative blend50/realized with t >= -1.50 & ci_upper < 0 -> PASS
+    p2 = evaluate_s2_filter_gate(
+        _paired_report("2024-25", "cand_p2", sum_blend50=-9.425, sum_realized=-10.0, t_blend50=-0.50, t_realized=-0.45),
+        s2_guards_fidelity,
+    )
+    assert p2.passed
+    assert p2.qualification_path == "non_inferiority_fidelity"
+    assert p2.points_mse_strictly_improved
+    assert not p2.harm_breached
+
+    # 3. Path 2 miss without harm -> inconclusive (passed=False, harm_breached=False)
+    miss_no_harm = evaluate_s2_filter_gate(
+        _paired_report("2024-25", "cand_miss", sum_blend50=-4.0, sum_realized=-3.0, t_blend50=-0.40, t_realized=-0.30),
+        s2_guards_neutral,
+    )
+    assert not miss_no_harm.passed
+    assert miss_no_harm.qualification_path == "none"
+    assert not miss_no_harm.harm_breached
+
+    # 4. Harm breach on blend50 OR realized (t < -1.50) blocks even with improved points_mse
+    harm_blend = evaluate_s2_filter_gate(
+        _paired_report("2024-25", "cand_harm_b", sum_blend50=-25.0, sum_realized=-5.0, t_blend50=-1.60, t_realized=-0.40),
+        s2_guards_fidelity,
+    )
+    assert not harm_blend.passed
+    assert harm_blend.harm_breached
+
+    harm_real = evaluate_s2_filter_gate(
+        _paired_report("2024-25", "cand_harm_r", sum_blend50=-5.0, sum_realized=-25.0, t_blend50=-0.40, t_realized=-1.55),
+        s2_guards_fidelity,
+    )
+    assert not harm_real.passed
+    assert harm_real.harm_breached
+
+    # 5. SE == 0 edge cases: sum_delta == 0 non-inferior; sum_delta < 0 with SE == 0 breaches harm
+    se0_tie = evaluate_s2_filter_gate(
+        _paired_report(
+            "2024-25", "cand_se0_tie", sum_blend50=0.0, sum_realized=0.0,
+            t_blend50=0.0, t_realized=0.0, se_blend50=0.0, se_realized=0.0,
+        ),
+        s2_guards_fidelity,
+    )
+    assert se0_tie.passed
+    assert se0_tie.qualification_path == "non_inferiority_fidelity"
+    assert not se0_tie.harm_breached
+
+    se0_neg = evaluate_s2_filter_gate(
+        _paired_report(
+            "2024-25", "cand_se0_neg", sum_blend50=-1.0, sum_realized=0.0,
+            t_blend50=0.0, t_realized=0.0, se_blend50=0.0, se_realized=1.0,
+        ),
+        s2_guards_fidelity,
+    )
+    assert not se0_neg.passed
+    assert se0_neg.harm_breached
+
+    # 6. Podium admits Path 2 qualifier and ranks Path 1 above Path 2 via 0.3*S1 + 0.7*S2
+    pass_k3_s1 = evaluate_multi_calendar_guardrail(
+        "2025-26", {n: [0.0] * 38 for n in ("early_wildcard", "mid_wildcard", "late_wildcard")}
+    )
+    pass_k3_s2 = evaluate_multi_calendar_guardrail(
+        "2024-25", {n: [0.0] * 38 for n in ("early_wildcard", "mid_wildcard", "late_wildcard")}
+    )
+    cand_path2 = PairedPodiumCandidate(
+        "cand_path2",
+        "def_xg_shrink_challenger",
+        _paired_report("2025-26", "cand_path2", sum_blend50=18.0, sum_realized=18.0, nonzero_gws=10, p_sup=0.08),
+        _paired_report("2024-25", "cand_path2", sum_blend50=-9.425, sum_realized=-10.0, t_blend50=-0.50, t_realized=-0.45),
+        s1_guards,
+        s2_guards_fidelity,
+        pass_k3_s1,
+        pass_k3_s2,
+    )
+    cand_path1 = PairedPodiumCandidate(
+        "cand_path1",
+        "def_xg_shrink_challenger",
+        _paired_report("2025-26", "cand_path1", sum_blend50=15.0, sum_realized=5.0, nonzero_gws=10, p_sup=0.05),
+        _paired_report("2024-25", "cand_path1", sum_blend50=4.0, sum_realized=1.0, t_blend50=0.80, t_realized=0.30),
+        s1_guards,
+        s2_guards_neutral,
+        pass_k3_s1,
+        pass_k3_s2,
+    )
+    sel = ModelSelection(champion="def_xg_shrink_challenger", candidates=(), promotion_status="active")
+    podium_p2 = rank_historical_podium([cand_path2], current_selection=sel, active_season="2026-27")
+    assert podium_p2.podium == ("cand_path2",)
+    podium_both = rank_historical_podium(
+        [cand_path2, cand_path1], current_selection=sel, active_season="2026-27", max_finalists=2
+    )
+    assert podium_both.podium == ("cand_path1", "cand_path2")
 
 
 def test_layer2_stage1_proper_scoring_and_stage2_dual_win_gate() -> None:

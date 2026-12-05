@@ -1,0 +1,36 @@
+{
+  "champion": "def_xg_shrink_challenger",
+  "champion_evaluation_identity": "2290aec725dfe39266874831e772a15a3719e9ac71bd44df508e94a53bc88520",
+  "champion_model_version_hash": "f6d7b932d617421885d0932a7900afb78eea63e610844b078f61e69c4279e97d",
+  "development_followup": {
+    "path": "decision.json",
+    "sha256": "56434c42c8cf41635d6b67adf3024f1af44f7cd35a0f2cacb693c825ea22674d"
+  },
+  "development_guard_margins": {
+    "path": "../issue-292/bundle_292_minutes_goals/guard_margins.json",
+    "sha256": "df7c0df013896c772e955658238277723c3d49b0d233ed224eda201f7ebfcd31"
+  },
+  "development_prefix_parity": {
+    "path": "../issue-292/bundle_292_minutes_goals/prefix_parity.csv",
+    "sha256": "284b598339e87b2fdb017bcabd6aaa1443d66b70112a49ed54a4165582fc6a8d"
+  },
+  "development_summary": {
+    "path": "../issue-292/bundle_292_minutes_goals/summary.json",
+    "sha256": "6c39058be79f5b85618dfb2eb12fdbe335f33d434f9eaa1d9c96f5c795e20c12"
+  },
+  "evaluation_identity": "50d148db19e01f8a7f4b34732fa9d95e5742e8b1ab0cda7fc10638428687c38b",
+  "model": "bundle_292_minutes_goals",
+  "model_version_hash": "51a0c966ac32da8d1c98fc915d74d3e9a30a6820218b368300a475aa3fc7003d",
+  "parameters": {
+    "correct_defenders": true,
+    "correction_scale": 1.0,
+    "horizon_decay": 0.7,
+    "k": 8.0,
+    "k_def": 16.0
+  },
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "prototype_path": "docs/research/non-minutes-legacy-retest/evidence/issue-292/bundle_292_minutes_goals/prototypes.py",
+  "schema_version": 1,
+  "selected_at_utc": "2026-12-05T13:25:00+00:00",
+  "source_sha256": "377a1cd096bd3f17b723d4b2c3f175d9d93b38cc644c3c4c409b4a1976747c69"
+}

@@ -1183,18 +1183,35 @@ def run_production_preflight(
         "details": cert_details,
     }
 
-    # 9. admissible_historical_passing_fixture
+    # 9. admissible_historical_passing_fixture (ADR 0077 Path A or Path B)
     inv = build_pilot_fixture_inventory(project_root=root, verify_fixture=False)
     has_fixture = bool(inv.get("has_admissible_historical_gw15_passing_fixture"))
+    gate9_passed = bool(inv.get("gate9_pilot_readiness_passed") or has_fixture)
+    pilot_att = inv.get("pilot_attestation") or {}
+    att_errors = pilot_att.get("errors") or []
     gates["admissible_historical_passing_fixture"] = {
-        "passed": has_fixture,
-        "status": "pass" if has_fixture else "blocked",
+        "passed": gate9_passed,
+        "status": "pass" if gate9_passed else "blocked",
         "blocker": None
-        if has_fixture
-        else "No real historical >=15-GW empirically admitted passing fixture exists (has_admissible_historical_gw15_passing_fixture=False)",
-        "recovery_action": "Hydrate >=15-GW pre-deadline empirical mirror prefix and qualifying finalist pair without relaxing empirical_admission.py.",
+        if gate9_passed
+        else (
+            "Gate 9 blocked (ADR 0077): no >=15-GW non-live empirical prefix and pilot attestation invalid/missing"
+            + (f" ({'; '.join(att_errors)})" if att_errors else "")
+        ),
+        "recovery_action": (
+            "Complete positive isolated throwaway pilot ([T3] #301 / ADR 0077) and commit verified "
+            "docs/testing/champion-adoption-pilot-attestation.json alongside hydrated non-live empirical prefixes."
+        ),
         "details": {
             "has_admissible_historical_gw15_passing_fixture": has_fixture,
+            "gate9_pilot_readiness_passed": gate9_passed,
+            "non_live_empirical_prefixes_verified": bool(inv.get("non_live_empirical_prefixes_verified")),
+            "pilot_attestation": {
+                "path": pilot_att.get("path"),
+                "exists": pilot_att.get("exists"),
+                "valid": pilot_att.get("valid"),
+                "errors": att_errors,
+            },
             "missing_prerequisites": inv.get("missing_prerequisites", []),
         },
     }
