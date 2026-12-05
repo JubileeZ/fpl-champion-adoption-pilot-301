@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,9 @@ from clients.env_loader import configure_utf8_stdio
 from models.selection import load_model_selection
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PILOT_ATTESTATION_RELPATH: str = "docs/testing/champion-adoption-pilot-attestation.json"
+PRODUCTION_REPO: str = "JubileeZ/fpl-jubilee-ascent"
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 ARCHIVE_PARQUETS = (
     "clubs.parquet",
     "fixtures.parquet",
@@ -41,6 +45,77 @@ def _forbidden_live_season(root: Path | None = None) -> str:
     lifecycle_file = (root or PROJECT_ROOT) / "config" / "season_lifecycle.json"
     lifecycle = load_season_lifecycle(lifecycle_file) if lifecycle_file.is_file() else load_season_lifecycle()
     return lifecycle.active_season
+
+
+def validate_pilot_attestation(root: Path) -> dict[str, Any]:
+    """Validate committed ADR 0077 isolated throwaway pilot attestation JSON."""
+    raw_path = Path(PILOT_ATTESTATION_RELPATH)
+    att_path = raw_path if raw_path.is_absolute() else (root / raw_path)
+    rel_label = raw_path.as_posix()
+    if not att_path.is_file():
+        return {
+            "path": rel_label,
+            "exists": False,
+            "valid": False,
+            "errors": [f"Missing pilot attestation file: {rel_label}"],
+            "payload": None,
+        }
+    try:
+        payload = json.loads(att_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {
+            "path": rel_label,
+            "exists": True,
+            "valid": False,
+            "errors": [f"Invalid JSON in {rel_label}: {exc}"],
+            "payload": None,
+        }
+    if not isinstance(payload, dict):
+        return {
+            "path": rel_label,
+            "exists": True,
+            "valid": False,
+            "errors": ["Pilot attestation must be a JSON object"],
+            "payload": None,
+        }
+    errors: list[str] = []
+    if payload.get("schema_version") != 1:
+        errors.append("schema_version must equal 1")
+    if payload.get("pilot_scope") != "isolated_throwaway_parity_repo":
+        errors.append("pilot_scope must equal 'isolated_throwaway_parity_repo'")
+    if payload.get("production_empirical_admission_untouched") is not True:
+        errors.append("production_empirical_admission_untouched must be true")
+    for flag in (
+        "adoption_review_issue_lifecycle_verified",
+        "reserved_atomic_merge_verified",
+        "stale_checkout_guard_verified",
+        "pilot_repo_retired",
+    ):
+        if payload.get(flag) is not True:
+            errors.append(f"{flag} must be true")
+    pilot_repo = payload.get("pilot_repo")
+    if not isinstance(pilot_repo, str) or not pilot_repo.strip() or pilot_repo.strip() == PRODUCTION_REPO:
+        errors.append("pilot_repo must identify a non-production throwaway repository")
+    for text_field in ("source_commit_sha", "merge_commit_sha"):
+        val = payload.get(text_field)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"{text_field} must be a non-empty string")
+    run_id = payload.get("adoption_pr_run_id")
+    if not (isinstance(run_id, (int, str)) and not isinstance(run_id, bool) and str(run_id).strip()):
+        errors.append("adoption_pr_run_id must be a non-empty run identifier")
+    receipt_sha = payload.get("receipt_sha256")
+    if not isinstance(receipt_sha, str) or not _HEX64_RE.fullmatch(receipt_sha):
+        errors.append("receipt_sha256 must be a 64-char lowercase hex SHA-256")
+    issue_num = payload.get("review_issue_number")
+    if not isinstance(issue_num, int) or isinstance(issue_num, bool) or issue_num <= 0:
+        errors.append("review_issue_number must be a positive integer")
+    return {
+        "path": rel_label,
+        "exists": True,
+        "valid": not errors,
+        "errors": errors,
+        "payload": payload,
+    }
 
 
 def _sha256_file(path: Path) -> str:
@@ -379,6 +454,22 @@ def build_pilot_fixture_inventory(
         and selection.champion not in selection.candidates
         and cert_status["passed"]
     )
+    manifest_seasons = [s for s in seasons if s.get("manifest_path")]
+    non_live_empirical_prefixes_verified = bool(manifest_seasons) and all(
+        bool(s.get("local_blobs_hydrated"))
+        and s.get("settled_outcomes_zero_diff") is True
+        and s.get("ledger_mismatch_rows") == 0
+        for s in manifest_seasons
+    )
+    pilot_attestation = validate_pilot_attestation(root)
+    gate9_pilot_readiness_passed = bool(
+        has_admissible_historical_gw15_passing_fixture
+        or (
+            non_live_empirical_prefixes_verified
+            and cert_status["passed"]
+            and pilot_attestation["valid"]
+        )
+    )
 
     return {
         "ticket": 198,
@@ -402,7 +493,10 @@ def build_pilot_fixture_inventory(
         "data_reports": reports_info,
         "retained_gw15_fixture": retained_fixture,
         "certification_artifacts_verified": bool(cert_status["passed"]),
+        "non_live_empirical_prefixes_verified": non_live_empirical_prefixes_verified,
+        "pilot_attestation": pilot_attestation,
         "has_admissible_historical_gw15_passing_fixture": has_admissible_historical_gw15_passing_fixture,
+        "gate9_pilot_readiness_passed": gate9_pilot_readiness_passed,
         "missing_prerequisites": missing_prerequisites,
     }
 
