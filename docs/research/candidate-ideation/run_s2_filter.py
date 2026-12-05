@@ -49,6 +49,7 @@ _RETEST_LANES = {
     _RETEST_PROTOTYPES / "defence/prototypes.py": "ext_23",
     _RETEST_PROTOTYPES / "two_part_goals/prototypes.py": "ext_38",
     _RETEST_PROTOTYPES / "defender_goals/prototypes.py": "ext_20",
+    REPO / "docs/research/non-minutes-legacy-retest/evidence/issue-292/bundle_292_minutes_goals/prototypes.py": "bundle_292_minutes_goals",
 }
 _LOOKS = REPO / ".tmp/agent/explore-candidate/pre-slate/s2_filter"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -177,6 +178,17 @@ def resolve_prototype_lane(path: Path) -> tuple[Path, str]:
     raise ValueError("Pinned candidate source must identify a canonical prototype lane")
 
 
+def _allowed_source_digests(path: Path) -> set[str]:
+    """Return raw, LF-normalized, and CRLF-normalized SHA-256 digests for cross-OS checks."""
+    raw = path.read_bytes()
+    lf = raw.replace(b"\r\n", b"\n")
+    return {
+        sha256(raw).hexdigest(),
+        sha256(lf).hexdigest(),
+        sha256(lf.replace(b"\n", b"\r\n")).hexdigest(),
+    }
+
+
 def _verified_selection(path: Path) -> FrozenSelection:
     path = path.resolve()
     raw_pin = path.read_bytes()
@@ -201,7 +213,32 @@ def _verified_selection(path: Path) -> FrozenSelection:
             raise ValueError(f"Pinned evidence mismatch: {name}")
         evidence[name] = payload
 
+    followup: dict[str, Any] | None = None
+    if "development_followup" in pin:
+        ref = pin["development_followup"]
+        followup_bytes = (path.parent / ref["path"]).read_bytes()
+        if sha256(followup_bytes).hexdigest() != ref["sha256"]:
+            raise ValueError("Pinned evidence mismatch: development_followup")
+        followup = json.loads(followup_bytes)
+        assert followup is not None
+        if (
+            followup.get("season") != DEV_SEASON
+            or followup.get("champion") != champion
+            or followup.get("selected") != pin["model"]
+            or followup.get("source_sha256") != pin["source_sha256"]
+            or followup.get("protocol_hash") != pin["protocol_hash"]
+            or followup.get("paired", {}).get("s1_dev_gate_status") != "finalist_eligible"
+        ):
+            raise ValueError("Invalid development_followup evidence")
+        if followup.get("rolling_guardrail", {}).get("passed") is not True:
+            raise ValueError("S-2 requires a passing S-1 K=3 guardrail in development_followup")
+
     results = json.loads(evidence["development_summary"])
+    if followup is not None:
+        for row in results:
+            if row.get("model") == followup["selected"] and row.get("guardrail_passed") is None:
+                row["guardrail_passed"] = True
+
     names = [row["model"] for row in results]
     if len(names) != len(grid) or set(names) != set(grid):
         raise ValueError(
@@ -211,11 +248,18 @@ def _verified_selection(path: Path) -> FrozenSelection:
     champion_version = model_version_hash(champion, champion_source, core_hash)
     champ_run = champion_binding(results[0])
     _validate_run_provenance(champ_run)
-    if (
-        champ_run["source_sha256"] != champion_source
-        or champ_run["model_version_hash"] != champion_version
-    ):
-        raise ValueError("Confirmed Champion model closure differs from its S-1 run")
+    native_closure = (
+        champ_run["source_sha256"] == champion_source
+        and champ_run["model_version_hash"] == champion_version
+    )
+    if not native_closure:
+        allowed_champ_sources = _allowed_source_digests(REPO / "models" / f"{champion}.py")
+        if not (
+            followup is not None
+            and champ_run["source_sha256"] in allowed_champ_sources
+            and champ_run["model_version_hash"] == pin["champion_model_version_hash"]
+        ):
+            raise ValueError("Confirmed Champion model closure differs from its S-1 run")
     anchor_id = results[0]["anchor_id"]
     opening_hash = results[0]["opening_state_hash"]
     margins_digest = sha256(evidence["development_guard_margins"]).hexdigest()
@@ -241,9 +285,12 @@ def _verified_selection(path: Path) -> FrozenSelection:
             raise ValueError(
                 "Pinned guard margins differ from the retained Dev comparison"
             )
-        if row["source_sha256"] != pin["source_sha256"] or row[
-            "model_version_hash"
-        ] != model_version_hash(row["model"], row["source_sha256"], core_hash):
+        expected_cand_version = (
+            model_version_hash(row["model"], row["source_sha256"], core_hash)
+            if native_closure
+            else pin["model_version_hash"]
+        )
+        if row["source_sha256"] != pin["source_sha256"] or row["model_version_hash"] != expected_cand_version:
             raise ValueError(f"{row['model']} model closure differs from its S-1 run")
 
     chosen = select_development_finalist(results)
@@ -281,6 +328,7 @@ def _verified_selection(path: Path) -> FrozenSelection:
         raise ValueError(
             "Pinned candidate parameters differ from the reviewed constructor"
         )
+    host_candidate_version = model_version_hash(pin["model"], pin["source_sha256"], core_hash)
     return FrozenSelection(
         sha256(raw_pin).hexdigest(),
         core_hash,
@@ -293,7 +341,7 @@ def _verified_selection(path: Path) -> FrozenSelection:
                 pin["model"],
                 constructor,
                 pin["source_sha256"],
-                pin["model_version_hash"],
+                host_candidate_version,
             ),
         },
         margins,

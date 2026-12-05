@@ -1,0 +1,74 @@
+{
+  "arms": {
+    "candidate": {
+      "model": "bundle_292_minutes_goals",
+      "model_version_hash": "f589c3308eb6b047211cd5f9e854ada7644ac4ce956cd6ed38564cd7cf3dc77f",
+      "source_sha256": "377a1cd096bd3f17b723d4b2c3f175d9d93b38cc644c3c4c409b4a1976747c69"
+    },
+    "champion": {
+      "model": "def_xg_shrink_challenger",
+      "model_version_hash": "cb45affab1b5ad1342a1d25f0c6aa1774bfcc41907e4d5b1e2ead6a6b0e0baf2",
+      "source_sha256": "9d56247b67d8fce507a3a945cd71d15e0539ff03bce92cc60bf4c7bc4986264d"
+    }
+  },
+  "core_closure_hash": "46ccbfa57d6fa45e69eaf985261a61a10c518329a0cf7cf353ba18ab9c49fc3e",
+  "initial_manifest_digests": {
+    "dev_mirror_2024_25_manifest.json": "543a62e29d73448fc14d52410f0aa040c18cb298676fab286518fb5a94b32ed7",
+    "s2_historical_fixture_amendments.csv": "0eccb662933570bd248be92ed0580bc29e7e7650aaff246c0f719a641b13b548"
+  },
+  "lane": "bundle_292_minutes_goals",
+  "pin_sha256": "02afa8bf573c0909c4adf5db857180221753eaab7c3cc043d05adececf359d61",
+  "protocol_source_digests": {
+    "audit_historical_prefix.py": "a0fbffdbc6a4e5fea151bb5c97a0b15def0d2dfd5755a1868dd7302fa940867b",
+    "compare_historical_replays.py": "59928368ec3e16150cc6f57beb7ef8453ab20430d70985ec0306555aaf85d439",
+    "historical_replay_inputs.py": "4124a904fbf173536242d77ac09d4b12525d10f50796edb59f90752b6a3ef92c",
+    "run_s1_replay.py": "3a52bb97190bc25e75777b293b6eb140718c3b62bccfc14f5f0379fcf11d9c21",
+    "run_s2_filter.py": "8747d98d7c1c0a09969d84d02932f603b91dc58782dea67a6339ca02f62def90",
+    "run_stage_a_and_b.py": "ec1623cd2749253bf40604890573f7061399d4aa906772f5c0965ef091918ec0",
+    "s2_historical_replay_inputs.py": "c8ed17db483a1747d7564317a80148a24bb4850f8c56115ac3b9ca8c73d4c1f2",
+    "season_lifecycle.json": "3906eaafaaac412536447b4957c02a4a71dba180cc57c4aae5e861920bb309f5",
+    "uv.lock": "aaf0f9b50574ffe6d933c7ec2a8ce695defb62fe8af3d138796d928b064f4808"
+  },
+  "required_deadlines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38
+  ],
+  "schema_version": 1,
+  "season": "2024-25"
+}

@@ -1,6 +1,6 @@
 # Research Index & Guidelines
 
-**Updated**: 2026-12-04T12:15:00+07:00
+**Updated**: 2026-12-05T20:50:00+07:00
 **Status**: Live index. Active research topics tracked below.
 
 ---
@@ -56,7 +56,9 @@ Agents starting any model / Candidate / Champion work **read this block first**.
 
 - **Development Candidate bundle comparison (2026-12-05):** [Note](non-minutes-legacy-retest/development-bundle-comparison.md) · [Decision](non-minutes-legacy-retest/evidence/issue-292/decision.json) `configurations` / `selected` · [Leave-one-out](non-minutes-legacy-retest/evidence/issue-292/leave_one_out.json) `sum_delta_blend50`. Three levers +17.705 Blended / `p=0.19885`; selectable pair +7.765 / `p=0.27671`. Future-start + goals passed paired gate as registered ablation only. No selection, no `K=3`, zero S-2 looks.
 
-- **Future-start + goals Development follow-up (2026-12-05):** [Note](non-minutes-legacy-retest/minutes-goals-development-followup.md) · [Decision](non-minutes-legacy-retest/evidence/issue-294/decision.json) `paired` / `rolling_guardrail` · [Freeze](non-minutes-legacy-retest/evidence/issue-294/development_freeze.json). Paired, both leave-one-out checks, and `K=3` PASS. Exact pair frozen, zero S-2 looks.
+- **Future-start + goals Historical Filter (`S-2`, `#296` Complete, `inconclusive`, 2026-12-05):** [Note](non-minutes-legacy-retest/minutes-goals-historical-filter.md) · [Paired Summary](non-minutes-legacy-retest/evidence/issue-296/paired_summary.json) `sum_delta_blend50` / `s2_filter_gate_passed` · [Projection Guards](non-minutes-legacy-retest/evidence/issue-296/projection_guards.csv) `status` / `estimate` · [Prefix Parity](non-minutes-legacy-retest/evidence/issue-296/prefix_parity.csv). Untuned `2024-25` (`S-2`) single look for frozen `bundle_292_minutes_goals` (`1` look spent): `14/14` applicable guards `PASS` (`points_mse -0.01717`, `goals_points_mse -0.00253`) & GW1 prefix `PASS`, **failed `S-2` paired** (`-9.425` `blend50`, `-10.0` realized, `-8.850` process, `12` nonzero GWs, `p_sup=0.6919`; `K=3` skipped). `inconclusive` (zero lock cascade to `open` `hdecay_070` / `ext_38_k08_d16`).
+
+- **Future-start + goals Development follow-up (2026-12-05):** [Note](non-minutes-legacy-retest/minutes-goals-development-followup.md) · [Decision](non-minutes-legacy-retest/evidence/issue-294/decision.json) `paired` / `rolling_guardrail` · [Freeze](non-minutes-legacy-retest/evidence/issue-294/development_freeze.json). Paired, both leave-one-out checks, and `K=3` PASS. Exact pair frozen, zero S-2 looks (`S-2` look later spent in `#296`).
 
 - **EXT-23 / EXT-33 Defence Hazard Retest (2026-12-04):** [Note](defence-hazard-retest/defence-hazard-retest.md) · [S-1 Results](defence-hazard-retest/s1_results.csv) `blended_points` / `development_status`. Twelve frozen variants, zero standalone finalists. Best `ext_23_a24_k6` +8.175 blended, +11 realized. Two alternate EXT-23 Bundle Pool configurations. Zero S-2 looks.
 
