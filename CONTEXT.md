@@ -645,7 +645,7 @@ Stage 1 diagnostic filter on Development season (2025-26, seed 2024-25) evaluati
 _Avoid_: Dev gate, paper win, smoke gate
 
 **Historical Promotion Gate**:
-Candidate qualification on `S-1` Development and one untuned `S-2` Historical Filter look per family. Uses Common-State Paired Decision Value, the Multi-Calendar Rolling Guardrail, and Projection Guard Tiers. [Historical requirements](docs/adr/0074-evaluation-reform-solver-risk-ramp-and-tiered-guards.md#decisions) · [Historical and live evaluation guide](docs/research/INDEX.md#eval-canon-session-durable).
+Candidate qualification on `S-1` Development and one untuned `S-2` Historical Filter look per family. Uses Common-State Paired Decision Value, the Multi-Calendar Rolling Guardrail, and Projection Guard Tiers. [Historical requirements](docs/adr/0074-evaluation-reform-solver-risk-ramp-and-tiered-guards.md#decisions) · [S-2 two-path filter](docs/adr/0076-s2-two-path-non-inferiority-and-forecast-fidelity-gate.md) · [Historical and live evaluation guide](docs/research/INDEX.md#eval-canon-session-durable).
 _Avoid_: Single-path rolling MILP as primary `S-1`/`S-2` gate, automatic promotion without human approval, unseeded confirmation evaluation, unconstrained lineup evaluation, peeking `S-2` across multiple family variants
 
 **Common-State Paired Decision Value**:

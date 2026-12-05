@@ -32,6 +32,7 @@ from models.selection import ModelSelection
 S1_MPES_BLEND50_THRESHOLD: float = 10.0
 S1_MIN_NONZERO_GWS: int = 6
 S1_MAX_P_SUPERIORITY: float = 0.10
+S2_NON_INFERIORITY_T_THRESHOLD: float = -1.50
 
 PODIUM_S1_WEIGHT: Decimal = Decimal("0.3")
 PODIUM_S2_WEIGHT: Decimal = Decimal("0.7")
@@ -132,6 +133,7 @@ class TieredProjectionGuardAssessment:
     micro_event_tail_statuses: dict[str, str]
     blocking_reasons: tuple[str, ...]
     diagnostic_notes: tuple[str, ...]
+    points_mse_ci_upper: float | None = None
 
 
 @dataclass(frozen=True)
@@ -174,15 +176,23 @@ class S1DevGateResult:
     reasons: tuple[str, ...]
 
 
+S2QualificationPath = Literal["superiority", "non_inferiority_fidelity", "none"]
+
+
 @dataclass(frozen=True)
 class S2FilterGateResult:
-    """Layer 1 single-look untuned S-2 Filter qualification verdict."""
+    """Layer 1 single-look untuned S-2 Filter qualification verdict (ADR 0074 / ADR 0076)."""
 
     passed: bool
     sum_delta_blend50: float
     sum_delta_realized: float
     guards_passed: bool
     reasons: tuple[str, ...]
+    qualification_path: S2QualificationPath = "none"
+    t_stat_blend50: float = 0.0
+    t_stat_realized: float = 0.0
+    points_mse_strictly_improved: bool = False
+    harm_breached: bool = False
 
 
 @dataclass(frozen=True)
@@ -302,6 +312,19 @@ def evaluate_tiered_projection_guards(
         elif guard.status != "PASS" or not guard.passed:
             tail_blocking.append(f"tail:{name}={guard.status}")
 
+    points_mse_guard = by_name.get("points_mse")
+    points_mse_ci_upper = (
+        float(points_mse_guard.ci_upper)
+        if (
+            points_mse_guard is not None
+            and points_mse_guard.status == "PASS"
+            and points_mse_guard.passed
+            and points_mse_guard.ci_upper is not None
+            and math.isfinite(float(points_mse_guard.ci_upper))
+        )
+        else None
+    )
+
     blocking = (*hard_blocking, *tail_blocking)
     return TieredProjectionGuardAssessment(
         season=season,
@@ -312,6 +335,7 @@ def evaluate_tiered_projection_guards(
         micro_event_tail_statuses=tail_statuses,
         blocking_reasons=blocking,
         diagnostic_notes=tuple(diagnostics),
+        points_mse_ci_upper=points_mse_ci_upper,
     )
 
 
@@ -471,29 +495,83 @@ def evaluate_s1_dev_gate(
     )
 
 
+def _is_non_inferior(sum_delta: float, standard_error: float, t_statistic: float, t_threshold: float) -> bool:
+    if standard_error == 0.0:
+        return sum_delta >= 0.0
+    return t_statistic >= t_threshold
+
+
 def evaluate_s2_filter_gate(
     paired: PairedCommonStateReport,
     guards: TieredProjectionGuardAssessment,
+    *,
+    t_threshold: float = S2_NON_INFERIORITY_T_THRESHOLD,
 ) -> S2FilterGateResult:
-    """Evaluate single-look untuned S-2 Filter qualification (ADR 0074 §3)."""
+    """Evaluate single-look untuned S-2 Filter qualification (ADR 0074 §3 / ADR 0076)."""
     assert_historical_eval_season(paired.season, purpose="historical_filter")
     if guards.season != paired.season:
         raise ValueError(f"Guard season {guards.season} != paired season {paired.season}")
 
+    path1_superiority = paired.sum_delta_blend50 > 0.0 and paired.sum_delta_realized >= 0.0
+    blend_ni = _is_non_inferior(
+        paired.sum_delta_blend50,
+        paired.hac_blend50.standard_error,
+        paired.hac_blend50.t_statistic,
+        t_threshold,
+    )
+    realized_ni = _is_non_inferior(
+        paired.sum_delta_realized,
+        paired.hac_realized.standard_error,
+        paired.hac_realized.t_statistic,
+        t_threshold,
+    )
+    points_mse_improved = (
+        guards.points_mse_ci_upper is not None and guards.points_mse_ci_upper < 0.0
+    )
+    path2_fidelity = blend_ni and realized_ni and points_mse_improved
+    guard_fail = any(
+        status == "FAIL"
+        for status in (*guards.hard_core_statuses.values(), *guards.micro_event_tail_statuses.values())
+    )
+    harm_breached = (not blend_ni) or (not realized_ni) or guard_fail
+
     reasons: list[str] = []
-    if paired.sum_delta_blend50 <= 0.0:
-        reasons.append(f"blend50 sum_delta={paired.sum_delta_blend50:.3f} <= 0.0")
-    if paired.sum_delta_realized < 0.0:
-        reasons.append(f"realized sum_delta={paired.sum_delta_realized:.3f} < 0.0")
     if not guards.passed:
         reasons.extend(guards.blocking_reasons)
+    if not (path1_superiority or path2_fidelity):
+        if paired.sum_delta_blend50 <= 0.0:
+            reasons.append(f"blend50 sum_delta={paired.sum_delta_blend50:.3f} <= 0.0")
+        if paired.sum_delta_realized < 0.0:
+            reasons.append(f"realized sum_delta={paired.sum_delta_realized:.3f} < 0.0")
+        if not blend_ni:
+            reasons.append(
+                f"blend50 non-inferiority failed (t={paired.hac_blend50.t_statistic:.3f}, se={paired.hac_blend50.standard_error:.3f})"
+            )
+        if not realized_ni:
+            reasons.append(
+                f"realized non-inferiority failed (t={paired.hac_realized.t_statistic:.3f}, se={paired.hac_realized.standard_error:.3f})"
+            )
+        if not points_mse_improved:
+            reasons.append(f"points_mse 95% ci_upper={guards.points_mse_ci_upper!r} not < 0.0")
+
+    qualification_path: S2QualificationPath = "none"
+    if guards.passed:
+        if path1_superiority:
+            qualification_path = "superiority"
+        elif path2_fidelity:
+            qualification_path = "non_inferiority_fidelity"
 
     return S2FilterGateResult(
-        passed=not reasons,
+        passed=(guards.passed and (path1_superiority or path2_fidelity)),
         sum_delta_blend50=paired.sum_delta_blend50,
         sum_delta_realized=paired.sum_delta_realized,
         guards_passed=guards.passed,
         reasons=tuple(reasons),
+        qualification_path=qualification_path,
+        t_stat_blend50=paired.hac_blend50.t_statistic,
+        t_stat_realized=paired.hac_realized.t_statistic,
+        points_mse_strictly_improved=points_mse_improved,
+        harm_breached=harm_breached,
     )
 
 
