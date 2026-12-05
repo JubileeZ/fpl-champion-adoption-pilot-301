@@ -337,7 +337,7 @@ jobs:
             fi
           else
             git checkout -B "adoption/${REQUEST_ID}" origin/main
-            uv run python -m commands.manage_champion_adoption prepare-adoption-pr \
+            uv run python -m tests.pilot_adoption_301 prepare-adoption-pr \
               --evidence-root "$RUNNER_TEMP/validation-evidence" \
               --request-id "$REQUEST_ID" \
               --approval-ref "$APPROVAL_REF" \

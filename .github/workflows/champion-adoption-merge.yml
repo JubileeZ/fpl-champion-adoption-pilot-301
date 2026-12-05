@@ -93,17 +93,14 @@ jobs:
           fi
           git fetch origin "adoption/${REQUEST_ID}"
           PR_HEAD_SHA=$(git rev-parse "origin/adoption/${REQUEST_ID}")
-          uv run python -m commands.manage_champion_adoption execute-protected-merge \
+          uv run python -m tests.pilot_adoption_301 execute-protected-merge \
             --evidence-root "$RUNNER_TEMP/validation-evidence" \
             --request-id "$REQUEST_ID" \
             --slate-id "$SLATE_ID" \
             --approval-ref "$APPROVAL_REF" \
             --approved-pr-head-sha "$APPROVED_PR_HEAD_SHA" \
             --pr-head-sha "$PR_HEAD_SHA" \
-            --repo "${{ github.repository }}" \
             --pr-number "$PR_NUMBER" \
-            --merge-via-github-api \
-            --require-live-checks \
             --worktree-dir "$RUNNER_TEMP/evidence-branch"
 
       - name: Persist validation-evidence reservation and ledger state

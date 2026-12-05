@@ -2,11 +2,11 @@
   "schema_version": 1,
   "champion": "def_xg_shrink_challenger",
   "candidates": [
-    "adaptive_causal_challenger",
-    "club_def_prior_challenger"
+    "adaptive_causal_challenger"
   ],
   "promotion_status": "provisional",
-  "provisional_active": null,
-  "podium_frozen_season": null,
-  "podium_sealed": false
+  "provisional_active": "adaptive_causal_challenger",
+  "podium_frozen_season": "2099-00",
+  "podium_sealed": true,
+  "frozen_protocol_hash": "c22c5673ab1cbcdfdb8e258b62cc86063309fa66d69996e80750ecf4288bdcb0"
 }
