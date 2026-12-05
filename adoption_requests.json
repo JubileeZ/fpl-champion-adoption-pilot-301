@@ -1,9 +1,11 @@
 {
-  "closed_slates": [],
+  "closed_slates": [
+    "synthetic-gate9-pilot-301"
+  ],
   "next_sequence": 1,
   "requests": [
     {
-      "actor": "JubileeZ",
+      "actor": "github-app-adoption-merger",
       "approval_ref": "gh-run-47548685817-JubileeZ",
       "approved_pr_head_sha": "94b0c42d18a3090a0009a1831ce6f86afe6ee8e0",
       "archive_sha256": "36d975a3ddf2a86fe54a0c12431a0c6cf1e5ee27abf1aa42e876246db36b0f98",
@@ -17,15 +19,15 @@
       "net_delta": 1.0,
       "podium_index": 0,
       "protocol_hash": "c22c5673ab1cbcdfdb8e258b62cc86063309fa66d69996e80750ecf4288bdcb0",
-      "reason": "Human approved protected adoption request",
+      "reason": "Merged onto protected main",
       "request_id": "req-2099-00-gw15-d9faa32ae35f4773",
       "season": "2099-00",
       "sequence_number": 0,
       "serving_model_closure_hash": null,
       "slate_id": "synthetic-gate9-pilot-301",
       "snapshot_archive_path": "snapshots/checkpoint-2099-00-gw15-5cd5cd1b1889.tar.gz",
-      "status": "approved",
-      "updated_at_utc": "2026-12-05T17:38:22.514617+00:00"
+      "status": "adopted",
+      "updated_at_utc": "2026-12-05T17:43:13.227802+00:00"
     }
   ],
   "schema_version": 1
