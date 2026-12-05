@@ -8,6 +8,14 @@ runs:
         python-version: "3.14"
     - shell: bash
       run: uv sync --locked
+    - name: Use the unsealed test baseline in the disposable pilot
+      if: github.repository == 'JubileeZ/fpl-champion-adoption-pilot-301'
+      shell: bash
+      run: |
+        set -euo pipefail
+        source_commit=9724bd1f815cf6c5e0a3380b4c8530f2d0699136
+        git fetch --no-tags origin "$source_commit"
+        git show "$source_commit:config/model_selection.json" > config/model_selection.json
     - name: Restore the pinned Official test inputs
       shell: bash
       run: uv run --no-sync python -c 'from pathlib import Path; from features.season_archive import heal_operational_official_from_pin; heal_operational_official_from_pin(Path.cwd())'
