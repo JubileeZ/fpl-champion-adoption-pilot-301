@@ -15,35 +15,50 @@ import re
 from tempfile import TemporaryDirectory
 
 from commands.run_stage_a_and_b import REPO
-from compose_development_model import _HOOK_ORDER
+from compose_development_model import _HOOK_ORDER, valid_composition_members
 from run_development_shortlist import SHORTLIST, TOPIC
 from run_s1_replay import champion_factory
 
 
-def freeze_development_composition(name: str, members: Sequence[str], destination: Path) -> str:
+MEMBER_PINS = {
+    **{arm.variant: (f"prototypes/{arm.lane}/prototypes.py", arm.reviewed_source_lf_sha256) for arm in SHORTLIST},
+    "ext_23_a24_k6": (
+        "../candidate-ideation/prototypes/ext_23/prototypes.py",
+        "fffa8571ce84d5f3902e5f49f5346e2c3446857094aa29e007a1fa58d6067bde",
+    ),
+    "hdecay_070": (
+        "../candidate-ideation/prototypes/e1_layer1_minutes/prototypes.py",
+        "6b3f866dfff51ca963e41865fbd88477629bd9dc1d39ec138e7f2edbc354d400",
+    ),
+}
+
+
+def freeze_development_composition(
+    name: str, members: Sequence[str], destination: Path, *, standalone: bool = False,
+) -> str:
     """Install one reviewed-grid source and return its exact SHA-256."""
     included = set(members)
-    if len(included) != len(members) or len(included) < 2 or included.difference(_HOOK_ORDER):
+    valid = tuple(members) == (name,) and name in _HOOK_ORDER if standalone else valid_composition_members(included)
+    if len(included) != len(members) or not valid:
         raise ValueError("Composition requires distinct frozen component-eligible levers")
-    reserved = {champion_factory()[0], *(arm.variant for arm in SHORTLIST)}
-    if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in reserved:
+    reserved = {champion_factory()[0], *MEMBER_PINS}
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or (name in reserved and not standalone):
         raise ValueError("Composition requires a distinct lowercase model name")
 
     helper = TOPIC / "compose_development_model.py"
     helper_hash = sha256(helper.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    adapter = {arm.variant: arm for arm in SHORTLIST}
     pins = []
     for variant in _HOOK_ORDER:
         if variant in included:
-            arm = adapter[variant]
-            relative_path = f"prototypes/{arm.lane}/prototypes.py"
+            relative_path, expected = MEMBER_PINS[variant]
             source = (TOPIC / relative_path).read_bytes().replace(b"\r\n", b"\n")
-            if sha256(source).hexdigest() != arm.reviewed_source_lf_sha256:
+            if sha256(source).hexdigest() != expected:
                 raise ValueError(f"Frozen composition member source changed: {variant}")
-            pins.append(f"    {(variant, relative_path, arm.reviewed_source_lf_sha256)!r},")
+            pins.append(f"    {(variant, relative_path, expected)!r},")
 
     topic_path = TOPIC.relative_to(REPO).as_posix()
     pin_lines = "\n".join(pins)
+    constructor = "_constructors[_NAME]" if standalone else "_helper.compose_development_model(_NAME, _constructors)"
     payload = f'''"""Frozen component composition for the historical replay loader."""
 
 from hashlib import sha256
@@ -81,7 +96,7 @@ for _variant, _relative_path, _expected in _MEMBERS:
     _constructors[_variant] = _member.PROTOTYPES[_variant]
     _features.extend(_member.FEATURES[_variant])
 
-PROTOTYPES = {{_NAME: _helper.compose_development_model(_NAME, _constructors)}}
+PROTOTYPES = {{_NAME: {constructor}}}
 FEATURES = {{_NAME: tuple(dict.fromkeys(_features))}}
 '''.encode()
 

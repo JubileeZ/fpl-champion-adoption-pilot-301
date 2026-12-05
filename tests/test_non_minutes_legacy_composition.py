@@ -51,6 +51,57 @@ def _gameweek_one_history() -> pd.DataFrame:
     })
 
 
+def test_registered_bundle_propagates_minutes_into_defence_and_goals(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.syspath_prepend(str(RESEARCH / "candidate-ideation"))
+    monkeypatch.syspath_prepend(str(TOPIC))
+    runner = import_module("run_development_bundle")
+    writer = import_module("freeze_development_composition")
+    replay = import_module("run_s1_replay")
+    # Give the learned-start model 512 eligible player-Gameweeks.
+    history = pd.concat([
+        _gameweek_one_history().assign(
+            player_id=lambda frame: frame["player_id"] + group * 4,
+            fixture_id=gw + group * 10, gameweek_id=gw,
+            opponent_club_id=lambda frame: frame["opponent_club_id"] + group * 2,
+        )
+        for group in range(32) for gw in range(1, 8)
+    ], ignore_index=True)
+    features = pd.concat([
+        _features(gw).assign(
+            player_id=lambda frame: frame["player_id"] + group * 4,
+            code=lambda frame: frame["code"] + group * 4,
+            fixture_id=gw + group * 10,
+            club_id=lambda frame: frame["club_id"] + group * 2,
+            opponent_id=lambda frame: frame["opponent_id"] + group * 2,
+        )
+        for group in range(32) for gw in (8, 9)
+    ], ignore_index=True)
+    features.attrs["issue_gameweek"] = 8
+
+    def issue(name: str, members: tuple[str, ...]) -> pd.DataFrame:
+        source = tmp_path / name / "prototypes.py"
+        digest = writer.freeze_development_composition(name, members, source, standalone=len(members) == 1)
+        model = replay.reviewed_grid(source, digest)[name]()
+        return replay.issue_forecast(model, features.copy(), history, 2, [])
+
+    combined = {name: issue(name, members) for name, members in runner.BUNDLES.items()}
+    full = combined["bundle_292_all3"]
+    no_defence = combined["bundle_292_minutes_goals"]
+    no_minutes = combined["bundle_292_defence_goals"]
+    no_goals = combined["bundle_292_defence_minutes"]
+    pd.testing.assert_series_equal(full["projected_minutes"], no_defence["projected_minutes"])
+    pd.testing.assert_series_equal(full["projected_minutes"], no_goals["projected_minutes"])
+    assert not full["xp_clean_sheet"].equals(no_defence["xp_clean_sheet"])
+    assert not full["xp_goals"].equals(no_goals["xp_goals"])
+    current = full["gameweek_id"].eq(8)
+    pd.testing.assert_series_equal(full.loc[current, "p_start"], no_minutes.loc[current, "p_start"])
+    for field in ("p_start", "projected_minutes", "xp_clean_sheet", "xp_goals", "xp_bonus", "projected_points"):
+        assert not full.loc[~current, field].equals(no_minutes.loc[~current, field])
+    np.testing.assert_allclose(full["projected_points"], full[list(LEDGER_COMPONENTS)].sum(axis=1), atol=1e-9)
+
+
 def test_component_additions_retain_fixture_keys_minutes_and_existing_components(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

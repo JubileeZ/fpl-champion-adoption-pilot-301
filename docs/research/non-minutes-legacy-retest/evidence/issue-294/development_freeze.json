@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "issue": 294,
+  "qualification": "development",
+  "season": "2025-26",
+  "configuration": "bundle_292_minutes_goals",
+  "members": [
+    "hdecay_070",
+    "ext_38_k08_d16"
+  ],
+  "parameters": {
+    "horizon_decay": 0.7,
+    "k": 8.0,
+    "k_def": 16.0,
+    "correction_scale": 1.0,
+    "correct_defenders": true
+  },
+  "prototype_path": "docs/research/non-minutes-legacy-retest/evidence/issue-292/bundle_292_minutes_goals/prototypes.py",
+  "source_sha256": "377a1cd096bd3f17b723d4b2c3f175d9d93b38cc644c3c4c409b4a1976747c69",
+  "model_version_hash": "51a0c966ac32da8d1c98fc915d74d3e9a30a6820218b368300a475aa3fc7003d",
+  "evaluation_identity": "50d148db19e01f8a7f4b34732fa9d95e5742e8b1ab0cda7fc10638428687c38b",
+  "champion": "def_xg_shrink_challenger",
+  "champion_evaluation_identity": "2290aec725dfe39266874831e772a15a3719e9ac71bd44df508e94a53bc88520",
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "development_decision_sha256": "56434c42c8cf41635d6b67adf3024f1af44f7cd35a0f2cacb693c825ea22674d",
+  "historical_filter_looks_spent": 0
+}

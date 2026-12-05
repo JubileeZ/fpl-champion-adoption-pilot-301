@@ -1,0 +1,210 @@
+{
+  "issue": 294,
+  "season": "2025-26",
+  "champion": "def_xg_shrink_challenger",
+  "selectable": [
+    "bundle_292_minutes_goals"
+  ],
+  "leave_one_out_arms": {
+    "hdecay_070": "ext_38_k08_d16",
+    "ext_38_k08_d16": "hdecay_070"
+  },
+  "registered_calendars": {
+    "early_wildcard": [
+      [
+        2,
+        "triple_captain"
+      ],
+      [
+        5,
+        "wildcard"
+      ],
+      [
+        8,
+        "bench_boost"
+      ],
+      [
+        12,
+        "free_hit"
+      ],
+      [
+        21,
+        "triple_captain"
+      ],
+      [
+        24,
+        "wildcard"
+      ],
+      [
+        28,
+        "free_hit"
+      ],
+      [
+        30,
+        "bench_boost"
+      ]
+    ],
+    "mid_wildcard": [
+      [
+        3,
+        "triple_captain"
+      ],
+      [
+        9,
+        "wildcard"
+      ],
+      [
+        13,
+        "bench_boost"
+      ],
+      [
+        17,
+        "free_hit"
+      ],
+      [
+        23,
+        "wildcard"
+      ],
+      [
+        26,
+        "bench_boost"
+      ],
+      [
+        31,
+        "triple_captain"
+      ],
+      [
+        34,
+        "free_hit"
+      ]
+    ],
+    "late_wildcard": [
+      [
+        4,
+        "triple_captain"
+      ],
+      [
+        10,
+        "free_hit"
+      ],
+      [
+        14,
+        "wildcard"
+      ],
+      [
+        18,
+        "bench_boost"
+      ],
+      [
+        25,
+        "triple_captain"
+      ],
+      [
+        29,
+        "free_hit"
+      ],
+      [
+        33,
+        "wildcard"
+      ],
+      [
+        37,
+        "bench_boost"
+      ]
+    ]
+  },
+  "issue_292_decision_sha256": "04bbb04a36507c4a5123f2cde2c3570e3707175a0ba26f300f5d8c53ed9be6ee",
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "source_sha256": "377a1cd096bd3f17b723d4b2c3f175d9d93b38cc644c3c4c409b4a1976747c69",
+  "selected": "bundle_292_minutes_goals",
+  "historical_filter_looks_spent": 0,
+  "paired": {
+    "champion": "def_xg_shrink_challenger",
+    "guardrail_passed": null,
+    "hac_p_sup_blend50": 0.0830464907847,
+    "hard_core_guards_ok": true,
+    "micro_event_tail_ok": true,
+    "model": "bundle_292_minutes_goals",
+    "nonzero_delta_gws_blend50": 10,
+    "s1_dev_gate": {
+      "guards_passed": true,
+      "meets_mpes": true,
+      "meets_realized_noninferiority": true,
+      "meets_significance": true,
+      "meets_support": true,
+      "nonzero_delta_gws_blend50": 10,
+      "p_value_superiority_blend50": 0.0830464907847,
+      "reasons": [],
+      "status": "finalist_eligible",
+      "sum_delta_blend50": 17.589999999999982,
+      "sum_delta_realized": 18.0
+    },
+    "s1_dev_gate_status": "finalist_eligible",
+    "season": "2025-26",
+    "sum_delta_blend50": 17.589999999999982,
+    "sum_delta_hgw_decayed_blend50": 28.196257792205383,
+    "sum_delta_hgw_decayed_process": 22.671558776733896,
+    "sum_delta_hgw_decayed_realized": 33.72095680767687,
+    "sum_delta_process": 17.179999999999993,
+    "sum_delta_realized": 18.0,
+    "tiered_projection_guards_ok": true
+  },
+  "rolling_guardrail": {
+    "season": "2025-26",
+    "calendar_names": [
+      "early_wildcard",
+      "mid_wildcard",
+      "late_wildcard"
+    ],
+    "passed": true,
+    "mean_season_delta": 42.0,
+    "mean_gw_delta": 1.105263157894737,
+    "se_season_hac": 35.226259292076065,
+    "sigma_eff": 5.714453843481308,
+    "hac_result": {
+      "point_estimate": 1.105263157894737,
+      "standard_error": 0.9270068234756859,
+      "t_statistic": 1.192292364958764,
+      "df": 32.925721321866035,
+      "n_eff": 33.925721321866035,
+      "phi_hat": 0.15103049223257115,
+      "lrv_pw": 32.654982729278295,
+      "lrv_bartlett": 27.944132498149106,
+      "lrv": 32.654982729278295,
+      "alpha": 0.05,
+      "one_sided_lower": -0.46366859664761195,
+      "p_value_superiority": 0.12083450858268967,
+      "p_value_harm": 0.8791654914173104,
+      "sample_size": 38
+    },
+    "full_season_triggered": false,
+    "segment_means": {
+      "cold_start": 1.8333333333333335,
+      "early_mid": 0.9555555555555556,
+      "late": 1.0701754385964912
+    },
+    "segment_thresholds": {
+      "cold_start": -7.143067304351635,
+      "early_mid": -2.9509312757965427,
+      "late": -2.621971244343433
+    },
+    "segment_triggered": {
+      "cold_start": false,
+      "early_mid": false,
+      "late": false
+    },
+    "calendar_net_deltas": {
+      "early_wildcard": -4.0,
+      "mid_wildcard": 117.0,
+      "late_wildcard": 13.0
+    },
+    "reasons": []
+  },
+  "evidence_sha256": {
+    "early_wildcard.json": "85f680dfeaed9b10ec87a1d5e26f11ec1fa4138deca202b70313138995488b0d",
+    "mid_wildcard.json": "e64e130781d8593c24106cc88d40a1105a998f52d2eccec223b19b281ac521e7",
+    "late_wildcard.json": "9756aee5b2e8e87cf52205f8e273c81bae8dc89b51f1f6c3e419238febdfb4a5",
+    "registered_followup.json": "32bd0a1696ee674ba041af3ccbafc971389e01dc88c1567ed04f940f24d3e224",
+    "leave_one_out.json": "8e147a1c063f219da6b74fdf3f077f65e1d00fe0ee035a40ebf6ecfba084bf8a"
+  }
+}

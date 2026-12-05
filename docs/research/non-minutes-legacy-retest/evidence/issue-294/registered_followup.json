@@ -1,0 +1,151 @@
+{
+  "issue": 294,
+  "season": "2025-26",
+  "champion": "def_xg_shrink_challenger",
+  "selectable": [
+    "bundle_292_minutes_goals"
+  ],
+  "leave_one_out_arms": {
+    "hdecay_070": "ext_38_k08_d16",
+    "ext_38_k08_d16": "hdecay_070"
+  },
+  "registered_calendars": {
+    "early_wildcard": [
+      [
+        2,
+        "triple_captain"
+      ],
+      [
+        5,
+        "wildcard"
+      ],
+      [
+        8,
+        "bench_boost"
+      ],
+      [
+        12,
+        "free_hit"
+      ],
+      [
+        21,
+        "triple_captain"
+      ],
+      [
+        24,
+        "wildcard"
+      ],
+      [
+        28,
+        "free_hit"
+      ],
+      [
+        30,
+        "bench_boost"
+      ]
+    ],
+    "mid_wildcard": [
+      [
+        3,
+        "triple_captain"
+      ],
+      [
+        9,
+        "wildcard"
+      ],
+      [
+        13,
+        "bench_boost"
+      ],
+      [
+        17,
+        "free_hit"
+      ],
+      [
+        23,
+        "wildcard"
+      ],
+      [
+        26,
+        "bench_boost"
+      ],
+      [
+        31,
+        "triple_captain"
+      ],
+      [
+        34,
+        "free_hit"
+      ]
+    ],
+    "late_wildcard": [
+      [
+        4,
+        "triple_captain"
+      ],
+      [
+        10,
+        "free_hit"
+      ],
+      [
+        14,
+        "wildcard"
+      ],
+      [
+        18,
+        "bench_boost"
+      ],
+      [
+        25,
+        "triple_captain"
+      ],
+      [
+        29,
+        "free_hit"
+      ],
+      [
+        33,
+        "wildcard"
+      ],
+      [
+        37,
+        "bench_boost"
+      ]
+    ]
+  },
+  "issue_292_decision_sha256": "04bbb04a36507c4a5123f2cde2c3570e3707175a0ba26f300f5d8c53ed9be6ee",
+  "protocol_hash": "a64ad3539dd0be0de01fd3167ca73d1ced16648142bb80c9b4c0cf41a040c0da",
+  "source_sha256": "377a1cd096bd3f17b723d4b2c3f175d9d93b38cc644c3c4c409b4a1976747c69",
+  "ledger_rows": {
+    "hdecay_070": {
+      "status": "open",
+      "lever": "Pure-history Layer 1 starter-tenure decay rate (target_start_probabilities + blend_states, decay=0.70)",
+      "tried_as": "hdecay_070",
+      "baseline": "def_xg_shrink_challenger",
+      "result": "2026-12-03 certified S-1 paired +7.835 blend50 / +4.0 realized / +11.670 process, hgw_decayed +17.885, 3 nonzero GWs, p_sup=0.1661, 15/15 guards, t05_brier 0.29789 vs 0.29904. Issue 292 reproduced primary deltas and confirmed ADR 0075 Bundle Pool admission. Zero S-2 looks.",
+      "evidence_date": "2026-12-05",
+      "revisit_after": "",
+      "evidence_path": "docs/research/non-minutes-legacy-retest/development-bundle-comparison.md"
+    },
+    "ext_38_k08_d16": {
+      "status": "open",
+      "lever": "Two-part fixture xG for outfield players with matched single-mean correction",
+      "tried_as": "ext_38_k08_d16",
+      "baseline": "def_xg_shrink_challenger",
+      "result": "Issue 292 reproduced 2026-12-04 standalone paired +13.250 blended, +16 realized, +10.500 process, 9 nonzero GWs, p_sup=0.18509, 15/15 guards and 14/14 prefix checks. Standalone gate missed superiority. ADR 0075 admits to Bundle Pool. Zero S-2 looks. 2026-12-04 shortlist and 2026-11-23 diagnostic linked from comparison note.",
+      "evidence_date": "2026-12-05",
+      "revisit_after": "",
+      "evidence_path": "docs/research/non-minutes-legacy-retest/development-bundle-comparison.md"
+    },
+    "bundle_292_minutes_goals": {
+      "status": "open",
+      "lever": "Issue 292 future-start + goals complementary bundle ablation",
+      "tried_as": "bundle_292_minutes_goals",
+      "baseline": "def_xg_shrink_challenger",
+      "result": "S-1 ablation only: +17.590 blended / +18 realized / +17.180 process, 10 nonzero GWs, p_sup=0.08305. 15/15 guards, 14/14 prefix checks. Paired gate passed. Own LOO and K=3 untested. Full bundle led by +0.115 blended. Zero S-2 looks.",
+      "evidence_date": "2026-12-05",
+      "revisit_after": "",
+      "evidence_path": "docs/research/non-minutes-legacy-retest/evidence/issue-292/bundle_292_minutes_goals/paired_summary.json"
+    }
+  }
+}
